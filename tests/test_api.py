@@ -88,3 +88,18 @@ def test_analisar_vaga_salva_aplica_notas():
     r = cli.post(f"/api/vagas/{v['id']}/analisar", headers=h).json()
     assert r["analise"]["pontos_fortes"] and r["ponto_fraco"].startswith("A vaga pede")
     assert r["indice"] != v["indice"]
+
+
+def test_limite_diario_de_ia(monkeypatch):
+    import app.analise as an
+    import app.main as m
+    monkeypatch.setattr(m, "ia_disponivel", lambda: True)
+    monkeypatch.setattr(an, "ia_disponivel", lambda: True)
+    monkeypatch.setattr(an, "analisar_com_ia", lambda *a, **k: {"motor": "IA (teste)", "resumo": "ok", "notas": {"cargo": 25}})
+    monkeypatch.setattr(m, "LIMITE_IA_DIA", 2)
+    h = conta("g@exemplo.com")
+    cli.post("/api/curriculo", json={"texto": CV * 2}, headers=h)
+    motores = [cli.post("/api/analise", json={"titulo": "Analista", "descricao": VAGA}, headers=h).json()["motor"] for _ in range(3)]
+    assert motores[0] == "IA (teste)" and motores[1] == "IA (teste)"
+    assert motores[2].startswith("heurística") and "limite de 2" in motores[2]
+    assert cli.get("/api/me", headers=h).json()["ia_restantes_hoje"] == 0

@@ -352,6 +352,7 @@ function editar(v){
  const prev=()=>{const x=ler();["cargo","ferramentas","modelo","senioridade","idioma"].forEach(k=>d.querySelector("#o_"+k).textContent=x[k]);
   const r=pontuar(x,store.get("perfil",PERFIL_PADRAO));d.querySelector("#pvI").textContent=fmt(r.indice);d.querySelector("#pvC").innerHTML=dots(r.chance);d.querySelector("#pvM").textContent=r.faixa;d.querySelector("#pvP").textContent="Prioridade "+fmt(r.prioridade);d.querySelector("#pvD").textContent=r.decomposicao+" · Chance: "+r.motivo_chance};
  d.addEventListener("input",prev);prev();
+ if(!DEMO&&IA_SERVIDOR)api("GET","/api/me").then(m=>{const s=d.querySelector("#fAnlS");if(s&&!ANL)s.textContent=`Usa a IA do servidor: ${m.ia_restantes_hoje} de ${m.limite_ia_dia} análises restantes hoje`}).catch(()=>{});
  d.querySelector("#fAnl").onclick=async()=>{const x=ler(),s=d.querySelector("#fAnlS"),b=d.querySelector("#fAnl");if(x.descricao.trim().length<20){s.textContent="Cole a descrição da vaga primeiro.";return}
   b.disabled=true;s.textContent="Analisando...";try{const a=await analisarVaga(x);ANL=a;
   Object.entries(a.notas).forEach(([k,val])=>{const el=d.querySelector("#f_"+k);if(el)el.value=val});

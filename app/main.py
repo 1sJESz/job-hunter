@@ -14,8 +14,6 @@ import hashlib
 import json
 import os
 import secrets
-import sqlite3
-from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -25,62 +23,16 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.analise import analisar, extrair_texto_pdf, ia_disponivel
+from app.db import PG, conexao, iniciar_banco
 from scoring.scoring import PISO_PADRAO, SALARIO_MINIMO, Vaga, chance_unica, indice_match, prioridade
 
-DB_PATH = os.environ.get("JOBHUNTER_DB", str(Path(__file__).resolve().parent.parent / "jobhunter.db"))
+LIMITE_IA_DIA = int(os.environ.get("JOBHUNTER_LIMITE_IA_DIA", "10"))
 STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Nova", "Na fila", "Candidatada", "Entrevista", "Proposta", "Recusada", "Não funciona"]
 
-app = FastAPI(title="Job Hunter", version="1.1.0")
+app = FastAPI(title="Job Hunter", version="1.2.0")
 
-# ---------------------------------------------------------------- banco
-
-ESQUEMA = """
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT UNIQUE NOT NULL,
-  nome TEXT NOT NULL,
-  senha_hash TEXT NOT NULL,
-  sal TEXT NOT NULL,
-  criado_em TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sessions (
-  token TEXT PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  criado_em TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS perfis (
-  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  dados TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS vagas (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  dados TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'Nova',
-  criado_em TEXT NOT NULL,
-  atualizado_em TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_vagas_user ON vagas(user_id);
-"""
-
-
-@contextmanager
-def conexao():
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield con
-        con.commit()
-    finally:
-        con.close()
-
-
-def iniciar_banco():
-    with conexao() as con:
-        con.executescript(ESQUEMA)
-
+# ---------------------------------------------------------------- banco (app/db.py)
 
 iniciar_banco()
 
@@ -170,7 +122,7 @@ class StatusIn(BaseModel):
 
 # ---------------------------------------------------------------- autenticação
 
-def usuario_atual(authorization: str = Header(default="")) -> sqlite3.Row:
+def usuario_atual(authorization: str = Header(default="")):
     token = authorization.removeprefix("Bearer ").strip()
     if not token:
         raise HTTPException(401, "Faça login")
@@ -234,7 +186,9 @@ def sair(authorization: str = Header(default="")):
 
 @app.get("/api/me")
 def me(u=Depends(usuario_atual)):
-    return {"nome": u["nome"], "email": u["email"]}
+    with conexao() as con:
+        restantes = max(0, LIMITE_IA_DIA - usadas_hoje(con, u["id"])) if ia_disponivel() else 0
+    return {"nome": u["nome"], "email": u["email"], "ia_restantes_hoje": restantes, "limite_ia_dia": LIMITE_IA_DIA}
 
 
 # ---------------------------------------------------------------- perfil
@@ -363,6 +317,25 @@ def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
     return {"nome": p.curriculo_nome, "caracteres": len(p.curriculo_texto)}
 
 
+def usadas_hoje(con, uid: int) -> int:
+    r = con.execute("SELECT n FROM uso_ia WHERE user_id = ? AND dia = ?", (uid, date.today().isoformat())).fetchone()
+    return int(r["n"]) if r else 0
+
+
+def analisar_com_limite(con, uid: int, cv: str, descricao: str, titulo: str, empresa: str, rara: list[str]) -> dict:
+    """Usa a IA até o limite diário por conta; depois, a heurística local (sem custo)."""
+    if ia_disponivel() and usadas_hoje(con, uid) < LIMITE_IA_DIA:
+        con.execute(
+            "INSERT INTO uso_ia VALUES (?, ?, 1) ON CONFLICT (user_id, dia) DO UPDATE SET n = uso_ia.n + 1",
+            (uid, date.today().isoformat()),
+        )
+        return analisar(cv, descricao, titulo, empresa, rara)
+    r = analisar(cv, descricao, titulo, empresa, rara, usar_ia=False)
+    if ia_disponivel():
+        r["motor"] += f" (limite de {LIMITE_IA_DIA} análises com IA por dia atingido)"
+    return r
+
+
 def aplicar_analise(v: VagaIn, a: dict) -> VagaIn:
     dados = v.model_dump()
     dados.update(a["notas"])
@@ -377,9 +350,9 @@ def aplicar_analise(v: VagaIn, a: dict) -> VagaIn:
 def analisar_texto(a: AnaliseIn, u=Depends(usuario_atual)):
     with conexao() as con:
         p = ler_perfil(con, u["id"])
-    if not p.curriculo_texto:
-        raise HTTPException(422, "Envie seu currículo no Perfil antes de analisar vagas.")
-    return analisar(p.curriculo_texto, a.descricao, a.titulo, a.empresa, p.combinacao_rara)
+        if not p.curriculo_texto:
+            raise HTTPException(422, "Envie seu currículo no Perfil antes de analisar vagas.")
+        return analisar_com_limite(con, u["id"], p.curriculo_texto, a.descricao, a.titulo, a.empresa, p.combinacao_rara)
 
 
 @app.post("/api/vagas/{vid}/analisar")
@@ -392,7 +365,7 @@ def analisar_vaga(vid: int, u=Depends(usuario_atual)):
             raise HTTPException(422, "Envie seu currículo no Perfil antes de analisar vagas.")
         if len(v.descricao.strip()) < 20:
             raise HTTPException(422, "Cole a descrição da vaga antes de analisar.")
-        v = aplicar_analise(v, analisar(p.curriculo_texto, v.descricao, v.titulo, v.empresa, p.combinacao_rara))
+        v = aplicar_analise(v, analisar_com_limite(con, u["id"], p.curriculo_texto, v.descricao, v.titulo, v.empresa, p.combinacao_rara))
         con.execute("UPDATE vagas SET dados = ?, atualizado_em = ? WHERE id = ?", (v.model_dump_json(), agora(), vid))
         return serializar(buscar_vaga(con, u["id"], vid), p)
 
@@ -419,7 +392,7 @@ def painel(u=Depends(usuario_atual)):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "job-hunter", "versao": app.version, "ia": ia_disponivel()}
+    return {"ok": True, "app": "job-hunter", "versao": app.version, "ia": ia_disponivel(), "banco": "postgres" if PG else "sqlite"}
 
 
 @app.get("/", response_class=HTMLResponse)

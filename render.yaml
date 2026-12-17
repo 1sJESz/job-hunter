@@ -1,0 +1,20 @@
+# Publicação com um clique no Render (New > Blueprint > escolha este repositório).
+services:
+  - type: web
+    name: job-hunter
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ANTHROPIC_API_KEY      # chave da API da Anthropic (análise por IA)
+        sync: false
+      - key: DATABASE_URL           # Postgres (ex.: Neon) para os dados não sumirem
+        sync: false
+      - key: JOBHUNTER_LIMITE_IA_DIA
+        value: "10"
+      - key: JOBHUNTER_MODEL
+        value: "claude-sonnet-5-5"

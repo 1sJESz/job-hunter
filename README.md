@@ -59,7 +59,7 @@ Mais em [docs/metricas.md](docs/metricas.md).
 ## Como rodar o exemplo
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python -m pytest -q
 python -m dashboard.gerar_relatorio data/vagas_exemplo.json examples
 ```
@@ -93,14 +93,20 @@ export ANTHROPIC_API_KEY="sua-chave"      # opcional; sem ela, usa a heurística
 export JOBHUNTER_MODEL="claude-sonnet-5-5" # opcional
 ```
 
-Por baixo: API REST em **FastAPI**, banco **SQLite** com isolamento por usuário, senhas com PBKDF2 e sessões por token, e o mesmo motor de notas testado em `scoring/` calculando tudo no servidor. A interface é uma página única em HTML, CSS e JavaScript na identidade Espresso, que funciona no celular. Sem servidor, ela abre em modo demonstração, com dados fictícios salvos só no navegador.
+Por baixo: API REST em **FastAPI**, banco **Postgres** em produção (SQLite no desenvolvimento), com isolamento por usuário e limite diário de análises por IA, senhas com PBKDF2 e sessões por token, e o mesmo motor de notas testado em `scoring/` calculando tudo no servidor. A interface é uma página única em HTML, CSS e JavaScript na identidade Espresso, que funciona no celular. Sem servidor, ela abre em modo demonstração, com dados fictícios salvos só no navegador.
 
 ```bash
 pip install -r requirements.txt
 uvicorn app.main:app --reload   # abra http://127.0.0.1:8000
 ```
 
-Para publicar na internet, qualquer serviço que rode Python serve (Render, Railway, Fly.io): comando de início `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, ou use o `Dockerfile`.
+### Colocar online (com IA e dados guardados)
+
+1. **Banco:** crie um Postgres gratuito (por exemplo no [Neon](https://neon.tech)) e copie a connection string.
+2. **Chave da IA:** crie uma chave em [console.anthropic.com](https://console.anthropic.com) e adicione créditos.
+3. **Servidor:** no [Render](https://render.com), entre com o GitHub, clique em New > Blueprint e escolha este repositório. O `render.yaml` já traz os comandos. Preencha `ANTHROPIC_API_KEY` e `DATABASE_URL` e publique.
+
+Cada conta pode usar a IA até `JOBHUNTER_LIMITE_IA_DIA` vezes por dia (padrão 10); depois disso, o app usa a análise local, sem custo. Sem `DATABASE_URL`, o app usa SQLite, que no plano grátis do Render se perde a cada reinício.
 
 ### O que falta para um SaaS comercial
 
@@ -109,7 +115,8 @@ Para publicar na internet, qualquer serviço que rode Python serve (Render, Rail
 | Contas, login e dados isolados por usuário | Feito |
 | Motor de regras e notas no servidor, com testes | Feito |
 | Interface web responsiva | Feita |
-| Banco gerenciado (Postgres) e backups | A fazer (hoje SQLite) |
+| Banco Postgres em produção | Feito (backups dependem do provedor) |
+| Limite diário de análises por IA por conta | Feito |
 | Cobrança por assinatura (Stripe) e planos | A fazer |
 | Ler o currículo e comparar com cada vaga por IA | Feito |
 | Importar vagas por link | A fazer (hoje cola-se o texto do anúncio) |

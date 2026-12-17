@@ -150,9 +150,9 @@ def ia_disponivel() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
-def analisar(cv: str, vaga: str, titulo: str = "", empresa: str = "", rara: list[str] | None = None) -> dict:
+def analisar(cv: str, vaga: str, titulo: str = "", empresa: str = "", rara: list[str] | None = None, usar_ia: bool = True) -> dict:
     rara = rara or []
-    if ia_disponivel():
+    if usar_ia and ia_disponivel():
         try:
             return limpar(analisar_com_ia(cv, vaga, titulo, empresa, rara))
         except Exception as erro:  # cai para a heurística sem derrubar a tela
