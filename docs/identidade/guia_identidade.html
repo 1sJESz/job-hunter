@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identidade visual · Jesica Sousa · Espresso Editorial</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{ --fundo:#302A24;--card:#3A332C;--card-inv:#E4E4DE;--texto:#F1EEE8;--texto-2:#B9AEA2;--texto-inv:#302A24;--texto-inv-2:#6B6157;--texto-chart:#F1EEE8;--linha:#4E453C;--borda:1px solid #4E453C;--raio:28px;--destaque:#E08A76;--btn-texto:#302A24;--pilula:#E4E4DE;--pilula-texto:#302A24;--borda-pilula:0;--tip-bg:#E4E4DE;--tip-texto:#302A24;--f-titulo:'Archivo Black',sans-serif;--f-corpo:'Montserrat',sans-serif;--f-numero:'Archivo Black',sans-serif;--peso-titulo:400;--peso-numero:400;--caixa:uppercase;--esp-titulo:.04em }
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--fundo);color:var(--texto);font-family:var(--f-corpo);line-height:1.55;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:48px 32px 80px}
+.card{background:var(--card);border:var(--borda);border-radius:var(--raio);padding:32px}
+.card.inv{background:var(--card-inv);color:var(--texto-inv)}
+.card.inv .muted,.card.inv .sub{color:var(--texto-inv-2)}
+h1,h2,h3{font-family:var(--f-titulo);font-weight:var(--peso-titulo);text-transform:var(--caixa);letter-spacing:var(--esp-titulo);line-height:1.05}
+h1{font-size:clamp(40px,6vw,76px)}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:18px}
+h3{font-size:18px;margin-bottom:10px}
+.eyebrow{font-size:12px;letter-spacing:.28em;text-transform:uppercase;color:var(--texto-2);margin-bottom:14px;font-weight:600}
+.sub{color:var(--texto-2);max-width:620px}
+.muted{color:var(--texto-2);fill:var(--texto-2);font-size:13px}
+.grid{display:grid;gap:24px}
+.g2{grid-template-columns:1.1fr .9fr} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+section{margin-top:56px}
+.hero{display:grid;grid-template-columns:1.3fr .7fr;gap:24px;align-items:stretch}
+.hero .card{display:flex;flex-direction:column;justify-content:center}
+.tagline{margin-top:18px;font-size:18px}
+.sw-card{border-radius:calc(var(--raio) * .6);overflow:hidden;border:var(--borda);background:var(--card)}
+.sw-card .cor{height:96px}
+.sw-card .info{padding:12px 14px;font-size:13px}
+.sw-card b{display:block;font-size:14px}
+.sw-card code{font-family:ui-monospace,Consolas,monospace;color:var(--texto-2)}
+.kpi .rot{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--texto-2)}
+.kpi .num{font-family:var(--f-numero);font-weight:var(--peso-numero);font-size:44px;line-height:1.1;margin:6px 0 4px}
+.kpi.inv .rot{color:var(--texto-inv-2)}
+.type-row{display:grid;grid-template-columns:180px 1fr;gap:24px;align-items:baseline;padding:16px 0;border-bottom:1px solid var(--linha)}
+.type-row:last-child{border-bottom:0}
+.type-row .meta{font-size:12px;color:var(--texto-2)}
+.passos{list-style:none;display:grid;gap:12px}
+.passos li{display:flex;align-items:center;gap:18px;background:var(--pilula);color:var(--pilula-texto);border-radius:999px;padding:12px 24px;border:var(--borda-pilula)}
+.passos .n{font-family:var(--f-numero);font-weight:var(--peso-numero);font-size:26px;min-width:40px}
+.tags{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.tag{border:1.5px solid var(--texto);border-radius:999px;padding:6px 16px;font-size:13px;font-weight:600}
+.btn{display:inline-block;background:var(--destaque);color:var(--btn-texto);border-radius:999px;padding:12px 26px;font-weight:700;font-size:14px;text-decoration:none}
+.btn.sec{background:transparent;color:var(--texto);border:1.5px solid var(--texto)}
+.chart{width:100%;height:auto;display:block}
+.chart .lbl{font-size:14px;fill:var(--texto-chart)} .chart .val{font-size:13px;font-weight:700;fill:var(--texto-chart)}
+.chart .muted{font-size:12px} .chart .axis{stroke:var(--linha);stroke-width:1.5}
+.mark{transition:opacity .15s;cursor:default} svg:hover .mark{opacity:.55} svg .mark:hover{opacity:1}
+.donut-wrap{display:flex;gap:24px;align-items:center} .donut{width:180px;flex:none}
+.donut-num{font-family:var(--f-numero);font-weight:var(--peso-numero);font-size:26px;fill:var(--texto-chart)}
+.legend{list-style:none;font-size:13px;display:grid;gap:8px;flex:1}
+.legend li{display:flex;align-items:center;gap:10px} .legend b{margin-left:auto}
+.legend .sw{width:12px;height:12px;border-radius:4px;flex:none}
+.chart-title{font-family:var(--f-titulo);font-weight:var(--peso-titulo);text-transform:var(--caixa);font-size:16px;margin-bottom:4px;letter-spacing:var(--esp-titulo)}
+.chart-sub{font-size:13px;color:var(--texto-2);margin-bottom:16px}
+#tip{position:fixed;pointer-events:none;background:var(--tip-bg);color:var(--tip-texto);padding:8px 12px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .1s;z-index:9;max-width:260px}
+.uso{columns:2;column-gap:40px;font-size:14px} .uso li{margin:0 0 8px 18px;break-inside:avoid}
+.insight{display:flex;gap:18px;align-items:center;margin-top:auto;padding:18px 22px;border-radius:calc(var(--raio) * .6);background:var(--fundo);border:var(--borda)}
+.num-ins{font-family:var(--f-numero);font-weight:var(--peso-numero);font-size:40px;color:var(--destaque);line-height:1}
+footer{margin-top:56px;font-size:13px;color:var(--texto-2);text-align:center}
+@media(max-width:860px){.hero,.g2,.g3,.g4{grid-template-columns:1fr} .uso{columns:1} .type-row{grid-template-columns:1fr}}
+.vazado{color:transparent;-webkit-text-stroke:1.6px var(--texto);letter-spacing:.06em}
+.hero-main{background:transparent;border:0;padding-left:0}
+.hero-side{border-radius:46% 54% 38% 62% / 52% 38% 62% 48%;padding:56px 44px;text-align:left}
+.kpi.inv{background:#E4E4DE;color:#302A24} .kpi.inv .muted{color:#6B6157}
+h2{color:transparent;-webkit-text-stroke:1.2px var(--texto);letter-spacing:.07em}
+.card h2{color:var(--texto);-webkit-text-stroke:0}
+section>h2{font-size:clamp(30px,4vw,46px)}
+.tag{border-color:#E08A76;color:#E08A76}
+</style></head>
+<body><div class="wrap">
+
+<div class="hero">
+  <div class="card hero-main">
+    <div class="eyebrow">Identidade visual · Jesica Sousa</div>
+    <h1><span class="vazado">CX &amp;</span><br>Qualidade<br><span class="vazado">em dados</span></h1>
+    <p class="tagline sub">Escura, editorial e com personalidade de portfólio criativo. Títulos vazados em contorno, blocos claros com cantos orgânicos e o rosé como assinatura.</p>
+  </div>
+  <div class="card inv hero-side">
+    <div class="eyebrow" style="color:var(--texto-inv-2)">Assinatura</div>
+    <h3 style="font-size:26px">Jesica Sousa</h3>
+    <p class="muted">CX & Quality Analytics · QA de IA</p>
+    <div style="margin-top:22px;display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#">Ver projeto</a></div>
+  </div>
+</div>
+
+<section><h2>Paleta</h2><div class="grid g4"><div class="sw-card"><div class="cor" style="background:#302A24"></div><div class="info"><b>Espresso</b><code>#302A24</code><br>Fundo principal</div></div><div class="sw-card"><div class="cor" style="background:#E4E4DE"></div><div class="info"><b>Névoa</b><code>#E4E4DE</code><br>Blocos claros e texto invertido</div></div><div class="sw-card"><div class="cor" style="background:#E08A76"></div><div class="info"><b>Rosé</b><code>#E08A76</code><br>Destaque e assinatura</div></div><div class="sw-card"><div class="cor" style="background:#8F86D6"></div><div class="info"><b>Lavanda</b><code>#8F86D6</code><br>Série principal dos gráficos</div></div><div class="sw-card"><div class="cor" style="background:#E2CFA2"></div><div class="info"><b>Areia</b><code>#E2CFA2</code><br>Série de apoio</div></div><div class="sw-card"><div class="cor" style="background:#B9AEA2"></div><div class="info"><b>Taupe</b><code>#B9AEA2</code><br>Texto secundário</div></div><div class="sw-card"><div class="cor" style="background:#3A332C"></div><div class="info"><b>Grafite</b><code>#3A332C</code><br>Superfície dos cards</div></div><div class="sw-card"><div class="cor" style="background:#BA786C"></div><div class="info"><b>Terracota</b><code>#BA786C</code><br>Faixas e detalhes</div></div></div></section>
+
+<section><h2>Tipografia</h2><div class="card"><div class="type-row"><div class="meta">Display vazado · Archivo Black</div><div style="font:400 44px 'Archivo Black';text-transform:uppercase;color:transparent;-webkit-text-stroke:1.4px #F1EEE8;letter-spacing:.06em">Projeto</div></div><div class="type-row"><div class="meta">Título · Archivo Black</div><div style="font:400 26px 'Archivo Black';text-transform:uppercase;letter-spacing:.04em">Quem sou</div></div><div class="type-row"><div class="meta">Número · Archivo Black</div><div style="font:400 48px 'Archivo Black'">40,8%</div></div><div class="type-row"><div class="meta">Texto · Montserrat</div><div style="font:400 15px Montserrat">Contestação de valor concentra 40,8% das rechamadas da operação.</div></div></div></section>
+
+<section><h2>Indicadores</h2><div class="grid g4"><div class="card kpi inv"><div class="rot">FCR</div><div class="num">83,8%</div><div class="muted">Resolução no 1º contato</div></div><div class="card kpi"><div class="rot">Rechamada 7d</div><div class="num">16,2%</div><div class="muted">36.909 retornos no trimestre</div></div><div class="card kpi"><div class="rot">CSAT</div><div class="num">3,90</div><div class="muted">Escala de 1 a 5</div></div><div class="card kpi"><div class="rot">Nota de qualidade</div><div class="num">88,8</div><div class="muted">2.904 monitorias</div></div></div></section>
+
+<section><h2>Gráficos</h2>
+<div class="grid g2">
+  <div class="card" style="display:flex;flex-direction:column"><div class="chart-title">Pareto da rechamada</div><div class="chart-sub">% das rechamadas em 7 dias, por motivo</div><svg viewBox="0 0 600 370" class="chart" role="img" aria-label="Pareto da rechamada por motivo"><text x="203" y="31" text-anchor="end" class="lbl">Contestação de valor</text><rect x="215" y="8" width="235.0" height="36" rx="3" fill="#E08A76" class="mark" data-tip="Contestação de valor: 40,8% das rechamadas · acumulado 41%"/><text x="460.0" y="31" class="val">40,8%</text><text x="512.0" y="31" class="muted">acum. 41%</text><text x="203" y="103" text-anchor="end" class="lbl">Pagamento não reconhecido</text><rect x="215" y="80" width="126.7" height="36" rx="3" fill="#8F86D6" class="mark" data-tip="Pagamento não reconhecido: 22,0% das rechamadas · acumulado 63%"/><text x="351.7" y="103" class="val">22,0%</text><text x="403.7" y="103" class="muted">acum. 63%</text><text x="203" y="175" text-anchor="end" class="lbl">2ª via de fatura</text><rect x="215" y="152" width="99.1" height="36" rx="3" fill="#8F86D6" class="mark" data-tip="2ª via de fatura: 17,2% das rechamadas · acumulado 80%"/><text x="324.1" y="175" class="val">17,2%</text><text x="376.1" y="175" class="muted">acum. 80%</text><text x="203" y="247" text-anchor="end" class="lbl">Cancelamento</text><rect x="215" y="224" width="60.5" height="36" rx="3" fill="#8F86D6" class="mark" data-tip="Cancelamento: 10,5% das rechamadas · acumulado 90%"/><text x="285.5" y="247" class="val">10,5%</text><text x="337.5" y="247" class="muted">acum. 90%</text><text x="203" y="319" text-anchor="end" class="lbl">Troca de vencimento</text><rect x="215" y="296" width="54.7" height="36" rx="3" fill="#8F86D6" class="mark" data-tip="Troca de vencimento: 9,5% das rechamadas · acumulado 100%"/><text x="279.7" y="319" class="val">9,5%</text><text x="331.7" y="319" class="muted">acum. 100%</text></svg>
+    <div class="insight"><span class="num-ins">63%</span><span>das rechamadas vêm de apenas 2 motivos. Contestação de valor sozinha responde por 40,8%.</span></div></div>
+  <div class="grid" style="gap:24px">
+    <div class="card"><div class="chart-title">Distribuição do CSAT</div><div class="chart-sub">% das respostas</div><div class="donut-wrap"><svg viewBox="0 0 180 180" class="donut" role="img" aria-label="Distribuição do CSAT"><circle cx="90" cy="90" r="64" fill="none" stroke="#8F86D6" stroke-width="30" stroke-dasharray="105.17 402.12" stroke-dashoffset="0.00" transform="rotate(-90 90 90)" class="mark" data-tip="Nota 5: 26,9% das respostas"/><circle cx="90" cy="90" r="64" fill="none" stroke="#E08A76" stroke-width="30" stroke-dasharray="169.51 402.12" stroke-dashoffset="-108.17" transform="rotate(-90 90 90)" class="mark" data-tip="Nota 4: 42,9% das respostas"/><circle cx="90" cy="90" r="64" fill="none" stroke="#E2CFA2" stroke-width="30" stroke-dasharray="94.72 402.12" stroke-dashoffset="-280.68" transform="rotate(-90 90 90)" class="mark" data-tip="Nota 3: 24,3% das respostas"/><circle cx="90" cy="90" r="64" fill="none" stroke="#B9AEA2" stroke-width="30" stroke-dasharray="20.73 402.12" stroke-dashoffset="-378.40" transform="rotate(-90 90 90)" class="mark" data-tip="Notas 1–2: 5,9% das respostas"/><text x="90" y="88" text-anchor="middle" class="donut-num">69,8%</text><text x="90" y="106" text-anchor="middle" class="muted">notas 4 e 5</text></svg><ul class="legend"><li><span class="sw" style="background:#8F86D6"></span>Nota 5<b>26,9%</b></li><li><span class="sw" style="background:#E08A76"></span>Nota 4<b>42,9%</b></li><li><span class="sw" style="background:#E2CFA2"></span>Nota 3<b>24,3%</b></li><li><span class="sw" style="background:#B9AEA2"></span>Notas 1–2<b>5,9%</b></li></ul></div></div>
+    <div class="card"><div class="chart-title">Transferência por turno</div><div class="chart-sub">% dos contatos transferidos</div><svg viewBox="0 0 300 200" class="chart" role="img" aria-label="Transferência por turno"><rect x="30" y="105.7" width="56" height="64.3" rx="3" fill="#8F86D6" class="mark" data-tip="Manhã: 10,1% dos contatos transferidos"/><text x="58" y="97.7" text-anchor="middle" class="val">10,1%</text><text x="58" y="190" text-anchor="middle" class="lbl">Manhã</text><rect x="120" y="100.6" width="56" height="69.4" rx="3" fill="#8F86D6" class="mark" data-tip="Tarde: 10,9% dos contatos transferidos"/><text x="148" y="92.6" text-anchor="middle" class="val">10,9%</text><text x="148" y="190" text-anchor="middle" class="lbl">Tarde</text><rect x="210" y="41.5" width="56" height="128.5" rx="3" fill="#E08A76" class="mark" data-tip="Noite: 20,2% dos contatos transferidos"/><text x="238" y="33.5" text-anchor="middle" class="val">20,2%</text><text x="238" y="190" text-anchor="middle" class="lbl">Noite</text><line x1="18" x2="290" y1="170" y2="170" class="axis"/></svg></div>
+  </div>
+</div></section>
+
+<section><div class="grid g2">
+  <div class="card"><h2>Próximos passos</h2><ol class="passos"><li><span class="n">01</span>Corrigir a informação passada em contestação de valor</li><li><span class="n">02</span>Recalibrar o monitor divergente com o gabarito</li><li><span class="n">03</span>Reduzir transferências no turno da noite</li></ol></div>
+  <div class="card"><h2>Componentes</h2>
+    <p class="sub" style="margin-bottom:14px">Etiquetas de habilidades e botões.</p>
+    <div class="tags"><span class="tag">SQL</span><span class="tag">Python</span><span class="tag">Power BI</span><span class="tag">Causa raiz</span><span class="tag">Calibração</span><span class="tag">IA generativa</span></div>
+    <div style="margin-top:22px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="#">Ver no GitHub</a><a class="btn sec" href="#">LinkedIn</a></div>
+  </div>
+</div></section>
+
+<section><div class="card"><h2>Como aplicar</h2><ul class="uso"><li>Fundo Espresso; blocos de leitura em Névoa com um canto orgânico (blob), como no portfólio.</li><li>Título vazado (só contorno) para seções; título cheio para o conteúdo.</li><li>Nos gráficos, a série principal é Lavanda e o ponto crítico vai em Rosé.</li><li>Ótima para portfólio e capa de LinkedIn; em relatórios longos, use os blocos claros para leitura.</li><li>Power BI: tema escuro #302A24, cards #3A332C, fonte Segoe UI Black como substituta.</li><li>Matplotlib: fundo #302A24, texto #F1EEE8, grade #4E453C.</li></ul></div></section>
+
+<footer>Espresso Editorial · Jesica Sousa · dados ilustrativos do projeto cx-quality-analytics (sintéticos)</footer>
+</div>
+<div id="tip"></div>
+<script>
+const tip=document.getElementById('tip');
+document.querySelectorAll('[data-tip]').forEach(el=>{
+  el.addEventListener('mousemove',e=>{tip.textContent=el.dataset.tip;tip.style.opacity=1;
+    tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px';});
+  el.addEventListener('mouseleave',()=>tip.style.opacity=0);
+});
+</script>
+</body></html>

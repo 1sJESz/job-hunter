@@ -1,0 +1,24 @@
+{
+  "name": "Espresso Editorial - Jesica Sousa",
+  "dataColors": ["#8F86D6", "#E08A76", "#E2CFA2", "#B9AEA2", "#BA786C", "#E4E4DE"],
+  "background": "#302A24",
+  "foreground": "#F1EEE8",
+  "tableAccent": "#E08A76",
+  "good": "#8F86D6",
+  "neutral": "#E2CFA2",
+  "bad": "#E08A76",
+  "visualStyles": {
+    "*": {
+      "*": {
+        "background": [{ "color": { "solid": { "color": "#3A332C" } }, "transparency": 0 }],
+        "border": [{ "show": true, "color": { "solid": { "color": "#4E453C" } }, "radius": 20 }],
+        "title": [{ "fontColor": { "solid": { "color": "#F1EEE8" } }, "fontFamily": "Segoe UI Black", "fontSize": 12 }],
+        "categoryAxis": [{ "labelColor": { "solid": { "color": "#B9AEA2" } }, "gridlineColor": { "solid": { "color": "#4E453C" } } }],
+        "valueAxis": [{ "labelColor": { "solid": { "color": "#B9AEA2" } }, "gridlineColor": { "solid": { "color": "#4E453C" } } }],
+        "legend": [{ "labelColor": { "solid": { "color": "#F1EEE8" } } }],
+        "labels": [{ "color": { "solid": { "color": "#F1EEE8" } } }]
+      }
+    },
+    "page": { "*": { "background": [{ "color": { "solid": { "color": "#302A24" } }, "transparency": 0 }] } }
+  }
+}
