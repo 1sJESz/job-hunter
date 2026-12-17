@@ -1,4 +1,5 @@
 # Publicação com um clique no Render (New > Blueprint > escolha este repositório).
+# Tudo aqui cabe em planos gratuitos: Render (servidor), Neon (Postgres) e Gemini (IA).
 services:
   - type: web
     name: job-hunter
@@ -10,11 +11,11 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
-      - key: ANTHROPIC_API_KEY      # chave da API da Anthropic (análise por IA)
+      - key: GEMINI_API_KEY         # chave grátis do Google AI Studio (análise por IA)
         sync: false
-      - key: DATABASE_URL           # Postgres (ex.: Neon) para os dados não sumirem
+      - key: DATABASE_URL           # Postgres grátis (ex.: Neon) para os dados não sumirem
         sync: false
       - key: JOBHUNTER_LIMITE_IA_DIA
         value: "10"
-      - key: JOBHUNTER_MODEL
-        value: "claude-sonnet-5-5"
+      - key: GEMINI_MODEL
+        value: "gemini-2.5-flash"

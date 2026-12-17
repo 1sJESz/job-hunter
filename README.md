@@ -86,11 +86,11 @@ Além do agente, o projeto tem um **aplicativo web multiusuário** em `app/`: ca
 
 ### Análise automática com IA
 
-O servidor manda o currículo e a vaga para a API da Anthropic (Claude) com um prompt que proíbe inventar experiência e pede uma resposta em JSON: notas parciais, requisitos (sim, parcial, não, com a evidência do currículo), pontos fortes e fracos, penalidades, palavras-chave que faltam e dicas. A resposta passa por uma validação (`app/analise.py`, função `limpar`) que corta valores fora da faixa, e as notas entram no mesmo motor de índice e chance. Sem chave de API, o app usa uma análise local por palavras-chave, para nunca ficar sem resposta.
+O servidor manda o currículo e a vaga para um modelo de IA (Gemini ou Groq, que têm camada gratuita, OpenRouter ou Claude) com um prompt que proíbe inventar experiência e pede uma resposta em JSON: notas parciais, requisitos (sim, parcial, não, com a evidência do currículo), pontos fortes e fracos, penalidades, palavras-chave que faltam e dicas. A resposta passa por uma validação (`app/analise.py`, função `limpar`) que corta valores fora da faixa, e as notas entram no mesmo motor de índice e chance. Sem chave de API, o app usa uma análise local por palavras-chave, para nunca ficar sem resposta.
 
 ```bash
-export ANTHROPIC_API_KEY="sua-chave"      # opcional; sem ela, usa a heurística
-export JOBHUNTER_MODEL="claude-sonnet-5-5" # opcional
+export GEMINI_API_KEY="sua-chave-gratis"  # ou GROQ_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY
+# sem nenhuma chave, o app usa a análise local por palavras-chave
 ```
 
 Por baixo: API REST em **FastAPI**, banco **Postgres** em produção (SQLite no desenvolvimento), com isolamento por usuário e limite diário de análises por IA, senhas com PBKDF2 e sessões por token, e o mesmo motor de notas testado em `scoring/` calculando tudo no servidor. A interface é uma página única em HTML, CSS e JavaScript na identidade Espresso, que funciona no celular. Sem servidor, ela abre em modo demonstração, com dados fictícios salvos só no navegador.
@@ -100,13 +100,17 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload   # abra http://127.0.0.1:8000
 ```
 
-### Colocar online (com IA e dados guardados)
+### Colocar online de graça (com IA e dados guardados)
 
-1. **Banco:** crie um Postgres gratuito (por exemplo no [Neon](https://neon.tech)) e copie a connection string.
-2. **Chave da IA:** crie uma chave em [console.anthropic.com](https://console.anthropic.com) e adicione créditos.
-3. **Servidor:** no [Render](https://render.com), entre com o GitHub, clique em New > Blueprint e escolha este repositório. O `render.yaml` já traz os comandos. Preencha `ANTHROPIC_API_KEY` e `DATABASE_URL` e publique.
+Tudo abaixo tem plano gratuito e não pede cartão no momento em que escrevo; confira os limites atuais em cada site.
 
-Cada conta pode usar a IA até `JOBHUNTER_LIMITE_IA_DIA` vezes por dia (padrão 10); depois disso, o app usa a análise local, sem custo. Sem `DATABASE_URL`, o app usa SQLite, que no plano grátis do Render se perde a cada reinício.
+1. **IA:** crie uma chave gratuita do Gemini em [aistudio.google.com](https://aistudio.google.com) ("Get API key").
+2. **Banco:** crie um Postgres gratuito no [Neon](https://neon.tech) e copie a connection string.
+3. **Servidor:** no [Render](https://render.com), entre com o GitHub, clique em New > Blueprint e escolha este repositório. O `render.yaml` já traz os comandos. Preencha `GEMINI_API_KEY` e `DATABASE_URL` e publique.
+
+Provedores de IA aceitos (o primeiro com chave é usado, ou o que `JOBHUNTER_IA` indicar): `GEMINI_API_KEY` (grátis), `GROQ_API_KEY` (grátis), `OPENROUTER_API_KEY` (modelos ":free") e `ANTHROPIC_API_KEY` (pago). Cada conta usa a IA até `JOBHUNTER_LIMITE_IA_DIA` vezes por dia (padrão 10) e depois cai na análise local. Sem `DATABASE_URL`, o app usa SQLite, que no plano grátis do Render se perde a cada reinício.
+
+Na demonstração do GitHub Pages, quem quiser IA sem servidor pode colar a própria chave gratuita do Gemini no Perfil: ela fica só no navegador da pessoa e vai direto para o Google.
 
 ### O que falta para um SaaS comercial
 

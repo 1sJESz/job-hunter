@@ -1,7 +1,7 @@
 """Comparação automática entre currículo e vaga.
 
 Dois motores, com a mesma saída:
-- IA (Claude, via API da Anthropic), quando ANTHROPIC_API_KEY está definida;
+- IA, quando há chave de um provedor: Gemini ou Groq (grátis), OpenRouter ou Anthropic;
 - heurística local por palavras-chave, quando não há chave (e nos testes).
 
 A saída traz as notas parciais que alimentam scoring/scoring.py, os requisitos
@@ -17,7 +17,6 @@ import os
 import re
 import unicodedata
 
-MODELO_PADRAO = os.environ.get("JOBHUNTER_MODEL", "claude-sonnet-5-5")
 
 PROMPT = """Você é uma recrutadora técnica experiente. Compare o CURRÍCULO com a VAGA e responda só com um objeto JSON válido, em português do Brasil, sem texto antes ou depois.
 
@@ -130,24 +129,81 @@ def _json_da_resposta(texto: str) -> dict:
     return json.loads(texto[inicio:fim + 1])
 
 
-def analisar_com_ia(cv: str, vaga: str, titulo: str, empresa: str, rara: list[str]) -> dict:
-    import anthropic
+# ---------------------------------------------------------------- provedores de IA
+# Gemini (Google AI Studio) e Groq têm camada gratuita, sem cartão; OpenRouter tem
+# modelos ":free"; Anthropic é pago. O primeiro com chave definida é usado, ou o
+# que JOBHUNTER_IA indicar (gemini, groq, openrouter, anthropic).
 
-    cliente = anthropic.Anthropic()
-    msg = cliente.messages.create(
-        model=MODELO_PADRAO,
-        max_tokens=2000,
-        messages=[{"role": "user", "content": PROMPT.replace("{rara}", ", ".join(rara) or "não informada")
-                   .replace("{cv}", cv[:15000]).replace("{vaga}", vaga[:12000])
-                   .replace("{titulo}", titulo or "sem título").replace("{empresa}", empresa or "empresa não informada")}],
-    )
-    dados = _json_da_resposta("".join(b.text for b in msg.content if getattr(b, "type", "") == "text"))
-    dados["motor"] = f"IA ({MODELO_PADRAO})"
-    return dados
+PROVEDORES = {
+    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-2.5-flash"),
+    "groq": ("GROQ_API_KEY", "GROQ_MODEL", "llama-3.3-70b-versatile"),
+    "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free"),
+    "anthropic": ("ANTHROPIC_API_KEY", "JOBHUNTER_MODEL", "claude-sonnet-5-5"),
+}
+URLS_OPENAI = {"groq": "https://api.groq.com/openai/v1/chat/completions",
+               "openrouter": "https://openrouter.ai/api/v1/chat/completions"}
+
+
+def provedor() -> str | None:
+    escolhido = os.environ.get("JOBHUNTER_IA", "").strip().lower()
+    if escolhido in PROVEDORES and os.environ.get(PROVEDORES[escolhido][0]):
+        return escolhido
+    for nome, (chave, _, _) in PROVEDORES.items():
+        if os.environ.get(chave):
+            return nome
+    return None
 
 
 def ia_disponivel() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return provedor() is not None
+
+
+def modelo(nome: str) -> str:
+    _, var, padrao = PROVEDORES[nome]
+    return os.environ.get(var, padrao)
+
+
+def _post_json(url: str, corpo: dict, cabecalhos: dict) -> dict:
+    import urllib.request
+
+    req = urllib.request.Request(url, data=json.dumps(corpo).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", **cabecalhos})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode())
+
+
+def chamar_ia(nome: str, prompt: str) -> str:
+    chave = os.environ[PROVEDORES[nome][0]]
+    if nome == "gemini":
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo(nome)}:generateContent"
+        r = _post_json(url, {"contents": [{"parts": [{"text": prompt}]}],
+                             "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
+                       {"x-goog-api-key": chave})
+        return "".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"])
+    if nome in URLS_OPENAI:
+        r = _post_json(URLS_OPENAI[nome], {"model": modelo(nome), "temperature": 0.2,
+                                          "response_format": {"type": "json_object"},
+                                          "messages": [{"role": "user", "content": prompt}]},
+                       {"Authorization": f"Bearer {chave}"})
+        return r["choices"][0]["message"]["content"]
+    import anthropic
+
+    msg = anthropic.Anthropic().messages.create(model=modelo(nome), max_tokens=2000,
+                                                messages=[{"role": "user", "content": prompt}])
+    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+
+
+def montar_prompt(cv: str, vaga: str, titulo: str, empresa: str, rara: list[str]) -> str:
+    return (PROMPT.replace("{rara}", ", ".join(rara) or "não informada").replace("{cv}", cv[:15000])
+            .replace("{vaga}", vaga[:12000]).replace("{titulo}", titulo or "sem título")
+            .replace("{empresa}", empresa or "empresa não informada"))
+
+
+def analisar_com_ia(cv: str, vaga: str, titulo: str, empresa: str, rara: list[str]) -> dict:
+    nome = provedor()
+    dados = _json_da_resposta(chamar_ia(nome, montar_prompt(cv, vaga, titulo, empresa, rara)))
+    dados["motor"] = f"IA ({nome}: {modelo(nome)})"
+    return dados
 
 
 def analisar(cv: str, vaga: str, titulo: str = "", empresa: str = "", rara: list[str] | None = None, usar_ia: bool = True) -> dict:

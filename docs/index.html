@@ -228,6 +228,13 @@ let SAMPLE=null,IA_SERVIDOR=false;
 async function analisarVaga(x){
  if(!DEMO)return api("POST","/api/analise",{titulo:x.titulo,empresa:x.empresa,descricao:x.descricao});
  const p=store.get("perfil",PERFIL_PADRAO);if(!p.curriculo_texto)throw new Error("Envie seu currículo no Perfil antes de analisar vagas.");
+ const gk=store.get("gemini_key","");
+ if(!SAMPLE&&gk){try{const gm=store.get("gemini_model","gemini-2.5-flash");
+  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gm)}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":gk},
+   body:JSON.stringify({contents:[{parts:[{text:PROMPT+"\n\nCOMBINAÇÃO RARA DO PERFIL: "+(p.combinacao_rara||[]).join(", ")+"\n\nCURRÍCULO:\n"+p.curriculo_texto.slice(0,15000)+"\n\nVAGA ("+x.titulo+" | "+x.empresa+"):\n"+x.descricao.slice(0,12000)}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error?.message||("Erro "+r.status));
+  const txt=(j.candidates?.[0]?.content?.parts||[]).map(q=>q.text||"").join("");const o=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1));o.motor="IA (Gemini: "+gm+")";return limpar(o)}
+  catch(e){const h=limpar(heuristica(p.curriculo_texto,x.descricao,x.titulo,p.combinacao_rara));h.motor+=" (o Gemini falhou: "+String(e.message||e).slice(0,80)+")";return h}}
  if(SAMPLE){try{const r=await SAMPLE.json(PROMPT+"\n\nCOMBINAÇÃO RARA DO PERFIL: "+(p.combinacao_rara||[]).join(", ")+"\n\nCURRÍCULO:\n"+p.curriculo_texto.slice(0,15000)+"\n\nVAGA ("+x.titulo+" | "+x.empresa+"):\n"+x.descricao.slice(0,12000),{modelTier:"default"});r.motor="IA (Claude)";return limpar(r)}
   catch(e){if(e&&e.code==="not_granted")SAMPLE=null;const h=limpar(heuristica(p.curriculo_texto,x.descricao,x.titulo,p.combinacao_rara));h.motor+=" (IA indisponível agora)";return h}}
  return limpar(heuristica(p.curriculo_texto,x.descricao,x.titulo,p.combinacao_rara))}
@@ -284,7 +291,7 @@ function rota(){if(!TOKEN)return;const h=(location.hash||"#painel").slice(1);VIE
  document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.v===VIEW));Promise.resolve(({painel,vagas:telaVagas,quadro,perfil:telaPerfil})[VIEW]()).then(()=>{const m=$("#main");if(m&&!m.querySelector(".credit"))m.insertAdjacentHTML("beforeend",credito)})}
 addEventListener("hashchange",rota);
 const credito='<p class="credit" style="margin-top:40px;text-align:center">Desenvolvido por <a href="https://github.com/1sJESz">1sJESz</a></p>';
-const banner=()=>DEMO?'<div class="banner">Modo demonstração: dados fictícios salvos só neste navegador. Rodando o servidor (uvicorn app.main:app), cada conta tem seus dados no banco.</div>':"";
+const banner=()=>DEMO?'<div class="banner">Modo demonstração: seus dados ficam salvos só neste navegador. Para análise por IA grátis, coloque uma chave do Gemini no Perfil.</div>':"";
 
 async function painel(){
  const d=await api("GET","/api/painel");const mx=Math.max(1,...Object.values(d.por_status));const mc=Math.max(1,...Object.values(d.por_chance));
@@ -330,7 +337,7 @@ function editar(v){
  const d=document.createElement("dialog");d.innerHTML=`<form class="dlg" id="fVaga"><div class="head" style="margin:0"><h2>${n?"Nova vaga":"Editar vaga"}</h2><button type="button" class="x" id="fx" aria-label="Fechar">✕</button></div>
  <div class="live"><div><div class="big" id="pvI">–</div><small>índice de match</small></div><div><div class="dots" style="font-size:22px;color:var(--terra)" id="pvC"></div><small id="pvM"></small><div style="font-weight:700;margin-top:4px" id="pvP"></div></div></div>
  <label>Descrição da vaga (cole o anúncio)<textarea id="f_descricao" rows="5" placeholder="Cole aqui o texto da vaga para comparar com o seu currículo">${esc(v.descricao||"")}</textarea></label>
- <div class="ai"><button type="button" class="btn" id="fAnl">Analisar com meu currículo</button><span class="muted" id="fAnlS" style="font-size:13px">${DEMO?(SAMPLE?"Usa a IA do Claude":"Sem IA aqui: usa a análise por palavras-chave"):(IA_SERVIDOR?"Usa a IA configurada no servidor":"Servidor sem chave de IA: usa a análise por palavras-chave")}</span></div>
+ <div class="ai"><button type="button" class="btn" id="fAnl">Analisar com meu currículo</button><span class="muted" id="fAnlS" style="font-size:13px">${DEMO?(SAMPLE?"Usa a IA do Claude":store.get("gemini_key","")?"Usa a IA do Gemini com a sua chave grátis":"Sem IA: análise por palavras-chave. Para IA grátis, coloque uma chave do Gemini no Perfil"):(IA_SERVIDOR?"Usa a IA configurada no servidor":"Servidor sem chave de IA: usa a análise por palavras-chave")}</span></div>
  <div id="anl">${htmlAnalise(ANL)}</div>
  <div class="form">${inp("titulo","Cargo")}${inp("empresa","Empresa")}${inp("link","Link da vaga","url")}${sel("plataforma","Plataforma",["LinkedIn","Gupy","E-mail","Indeed","Outro portal"])}
  ${sel("secao","Seção",["Nacional","Internacional","Transição","Local"])}${inp("direcao","Direção (área)")}${inp("data","Publicada em","date")}${sel("origem","Origem",["busca","post","email","pagina_carreira"])}
@@ -374,11 +381,16 @@ async function telaPerfil(){
  <div class="cv"><label>Arquivo (PDF ou TXT)<input type="file" id="cvFile" accept=".pdf,.txt,application/pdf,text/plain"></label>
  <label>Ou cole o texto<textarea id="cvTxt" rows="5">${esc(p.curriculo_texto||"")}</textarea></label>
  <div class="ai"><button class="btn" id="cvSalvar">Salvar currículo</button>${DEMO?'<button class="btn sec sm" id="cvEx">Usar currículo de exemplo</button>':""}<span class="muted" id="cvS" style="font-size:13px"></span></div></div></div>
+ ${DEMO?`<div class="card" style="margin-top:16px"><h3>IA grátis (Google Gemini)</h3><p class="muted" style="font-size:13px;margin:6px 0 10px">Crie uma chave gratuita em aistudio.google.com (botão "Get API key", sem cartão) e cole aqui. Ela fica salva só neste navegador e vai direto para o Google; o Job Hunter não guarda nem vê a chave.</p>
+ <div class="form" style="margin:0"><label>Chave da API do Gemini<input id="gKey" type="password" autocomplete="off" value="${esc(store.get("gemini_key",""))}"></label><label>Modelo<input id="gModel" value="${esc(store.get("gemini_model","gemini-2.5-flash"))}"></label></div>
+ <div class="ai"><button class="btn sm" id="gSalvar">Salvar chave</button><button class="btn sm sec" id="gApagar">Apagar chave</button></div></div>`:""}
  <div class="grid2">${lst("frases_prova","Frases-prova","Um fato real do seu currículo, com número")}${lst("combinacao_rara","Combinação rara do perfil","Ex.: inglês C2")}</div>
  <p class="muted" style="font-size:13px;margin-top:14px">As frases-prova são a única matéria-prima que o agente usa para escrever e-mails e responder formulários. Nada fora delas é afirmado sobre você.</p>`;
  const coletar=()=>({...p,cidade:$("#p_cidade").value,cidades_locais:$("#p_cidades_locais").value,piso_remoto_clt:+$("#p_piso_remoto_clt").value,piso_padrao:+$("#p_piso_padrao").value,limite_diario:+$("#p_limite_diario").value});
  const salvar=async(x,msg)=>{await api("PUT","/api/perfil",x);store.set("perfil",x);toast(msg);telaPerfil()};
  $("#salvar").onclick=()=>salvar(coletar(),"Perfil salvo");
+ if($("#gSalvar")){$("#gSalvar").onclick=()=>{store.set("gemini_key",$("#gKey").value.trim());store.set("gemini_model",$("#gModel").value.trim()||"gemini-2.5-flash");toast("Chave salva neste navegador")};
+  $("#gApagar").onclick=()=>{store.set("gemini_key","");$("#gKey").value="";toast("Chave apagada")}}
  let PDF64=null,NOME="";
  $("#cvFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;NOME=f.name;$("#cvS").textContent="Lendo "+f.name+"...";
   try{if(/\.txt$/i.test(f.name)){$("#cvTxt").value=await f.text();$("#cvS").textContent="Texto carregado. Clique em Salvar."}

@@ -75,3 +75,27 @@ def test_limpar_garante_limites_da_resposta_da_ia():
                 "requisitos": [{"requisito": "SQL", "atende": "nao"}]})
     assert r["notas"]["cargo"] == 30 and r["notas"]["ferramentas"] == 0 and r["notas"]["modelo"] == 12
     assert r["penalidades"] == [["x", -5]] and r["requisitos_faltando"] == 1
+
+
+def test_provedores_de_ia(monkeypatch):
+    import app.analise as an
+    for k in ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "JOBHUNTER_IA"]:
+        monkeypatch.delenv(k, raising=False)
+    assert an.provedor() is None
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    monkeypatch.setenv("GEMINI_API_KEY", "y")
+    assert an.provedor() == "gemini"
+    monkeypatch.setenv("JOBHUNTER_IA", "groq")
+    assert an.provedor() == "groq"
+    chamadas = []
+    resposta = {"choices": [{"message": {"content": '{"resumo": "bom", "notas": {"cargo": 22}}'}}]}
+    monkeypatch.setattr(an, "_post_json", lambda url, corpo, cab: chamadas.append((url, cab)) or resposta)
+    r = an.analisar("cv " * 100, "vaga de analista de qualidade", "Analista")
+    assert r["motor"].startswith("IA (groq") and r["notas"]["cargo"] == 22
+    assert "groq.com" in chamadas[0][0] and chamadas[0][1]["Authorization"] == "Bearer x"
+    monkeypatch.setenv("JOBHUNTER_IA", "gemini")
+    monkeypatch.setattr(an, "_post_json", lambda url, corpo, cab: chamadas.append((url, cab)) or
+                        {"candidates": [{"content": {"parts": [{"text": '{"resumo": "ok", "notas": {"idioma": 9}}'}]}}]})
+    r = an.analisar("cv " * 100, "vaga", "Analista")
+    assert r["motor"].startswith("IA (gemini") and r["notas"]["idioma"] == 9
+    assert "generativelanguage.googleapis.com" in chamadas[-1][0] and chamadas[-1][1]["x-goog-api-key"] == "y"
