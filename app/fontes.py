@@ -32,7 +32,7 @@ CACHE_SEG = 3 * 3600  # Remotive e Jobicy pedem poucas consultas por dia
 
 
 class FonteErro(Exception):
-    pass
+    """Erro de uma fonte. A mensagem é um código: limite, http, sem_resposta ou inesperado."""
 
 
 def _get(url: str, cabecalhos: dict | None = None, cache: bool = False, corpo: dict | None = None) -> str:
@@ -48,10 +48,10 @@ def _get(url: str, cabecalhos: dict | None = None, cache: bool = False, corpo: d
             texto = r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         if e.code == 429:
-            raise FonteErro("o site limitou os pedidos agora; tente mais tarde") from e
-        raise FonteErro(f"o site respondeu com erro {e.code}") from e
+            raise FonteErro("limite") from e
+        raise FonteErro("http") from e
     except Exception as e:  # timeout, DNS etc.
-        raise FonteErro("o site não respondeu") from e
+        raise FonteErro("sem_resposta") from e
     if cache:
         _CACHE[url] = (time.time(), texto)
     return texto
@@ -277,7 +277,7 @@ def buscar(fonte: str, termo: str, so_remoto: bool, local: str = "") -> list[dic
         return buscar_adzuna(termo, so_remoto, local)
     if fonte == "jooble":
         return buscar_jooble(termo, so_remoto, local)
-    raise FonteErro("fonte desconhecida")
+    raise FonteErro("inesperado")
 
 
 def horas_desde(iso: str) -> float | None:

@@ -1,22 +1,34 @@
-/* Job Hunter — aplicativo (sem framework) */
+/* Job Hunter — aplicativo (sem framework), em português e inglês */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const urlSegura = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+const EN = () => window.JH && JH.lingua === "en";
+const L = (pt, en) => (EN() ? en : pt);
+const LOC = () => (EN() ? "en-US" : "pt-BR");
 
 const guardar = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* sem armazenamento */ } },
 };
 
-const S = { token: guardar.get("jh_token"), me: null, perfil: null, vagas: [], busca: null, fontes: [], timer: null,
+const S = { token: guardar.get("jh_token"), me: null, perfil: null, vagas: [], busca: null, fontes: [], timer: null, perfilNovo: false,
   filtros: { lista: "todas", fonte: "", minimo: 0, ordem: "prioridade" } };
 
 const STATUS_QUADRO = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"];
-const MODELOS = { remoto: "Remoto", hibrido: "Híbrido", presencial: "Presencial" };
-const NIVEIS = ["Estágio", "Júnior", "Pleno", "Sênior", "Especialista", "Gestão"];
+const NOME_STATUS = {
+  Salva: ["Salvas", "Saved"], Candidatada: ["Candidatadas", "Applied"], Entrevista: ["Em entrevista", "Interviewing"],
+  Proposta: ["Proposta", "Offer"], Encerrada: ["Encerradas", "Closed"], Descartada: ["Remover do quadro", "Remove from board"],
+};
+const nomeStatus = (s) => L(...(NOME_STATUS[s] || [s, s]));
+const MODELOS = { remoto: ["Remoto", "Remote"], hibrido: ["Híbrido", "Hybrid"], presencial: ["Presencial", "On-site"] };
+const nomeModelo = (m) => (MODELOS[m] ? L(...MODELOS[m]) : "");
+const NIVEIS = { "Estágio": "Internship", "Júnior": "Junior", "Pleno": "Mid-level", "Sênior": "Senior", "Especialista": "Specialist", "Gestão": "Management" };
+const FAIXA = { excelente: ["Encaixe excelente", "Excellent fit"], bom: ["Bom encaixe", "Good fit"], parcial: ["Encaixe parcial", "Partial fit"], baixo: ["Encaixe baixo", "Low fit"] };
+const ERRO_FONTE = { limite: ["limitou os pedidos agora", "rate-limited right now"], http: ["respondeu com erro", "returned an error"],
+  sem_resposta: ["não respondeu", "did not respond"], inesperado: ["resposta inesperada", "unexpected response"] };
 
 /* ---------------- utilidades */
 function toast(msg, erro = false) {
@@ -32,18 +44,18 @@ async function api(caminho, { metodo = "GET", corpo, bruto = false } = {}) {
   try {
     r = await fetch(caminho, {
       method: metodo,
-      headers: { "Content-Type": "application/json", ...(S.token ? { Authorization: "Bearer " + S.token } : {}) },
+      headers: { "Content-Type": "application/json", "X-Lang": EN() ? "en" : "pt", ...(S.token ? { Authorization: "Bearer " + S.token } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined,
     });
   } catch {
-    throw new Error("Não foi possível falar com o servidor. Verifique sua internet e tente de novo.");
+    throw new Error(L("Não foi possível falar com o servidor. Verifique sua internet e tente de novo.", "Could not reach the server. Check your connection and try again."));
   }
   if (r.status === 401 && S.token) {
     sairLocal();
-    throw new Error("Sua sessão expirou. Entre de novo.");
+    throw new Error(L("Sua sessão expirou. Entre de novo.", "Your session expired. Please sign in again."));
   }
   if (!r.ok) {
-    let msg = `Erro ${r.status}`;
+    let msg = `${L("Erro", "Error")} ${r.status}`;
     try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : (j.detail?.[0]?.msg || msg); } catch { /* corpo vazio */ }
     throw new Error(msg);
   }
@@ -55,13 +67,12 @@ function relTempo(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
   const h = (Date.now() - d.getTime()) / 36e5;
-  if (h < 1) return "publicada agora há pouco";
-  if (h < 24) return `publicada há ${Math.round(h)} h`;
+  if (h < 1) return L("publicada agora", "posted just now");
+  if (h < 24) return L(`publicada há ${Math.round(h)} h`, `posted ${Math.round(h)} h ago`);
   const dias = Math.round(h / 24);
-  return dias === 1 ? "publicada ontem" : `publicada há ${dias} dias`;
+  return dias === 1 ? L("publicada ontem", "posted yesterday") : L(`publicada há ${dias} dias`, `posted ${dias} days ago`);
 }
-
-function corMatch(n) { return n >= 80 ? "var(--verde)" : n >= 65 ? "#C9A85A" : n >= 50 ? "var(--lavanda-forte)" : "var(--rose)"; }
+const corMatch = (n) => (n >= 65 ? "var(--lavanda)" : n >= 50 ? "var(--areia)" : "var(--rose)");
 const icone = {
   local: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
   pessoas: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M16 4a3.5 3.5 0 010 7M18 14.5c2.5.5 4 2.3 4 5.5"/></svg>',
@@ -72,9 +83,10 @@ const icone = {
   baixar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>',
   busca: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
 };
-
+const alternadores = '<span class="alternadores"><button class="alt" data-alternar="lingua"></button><button class="alt" data-alternar="tema"></button></span>';
 const topoMovel = () => `<div class="topo-movel"><a class="marca" href="/"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
-  <button class="btn btn-fantasma" data-acao="sair">Sair</button></div>`;
+  <span style="display:flex;gap:6px;align-items:center">${alternadores}<button class="btn btn-fantasma" data-acao="sair">${L("Sair", "Sign out")}</button></span></div>`;
+function finalizarPagina() { JH.aplicarTextos(); JH.aplicarTema(); }
 
 /* ---------------- autenticação */
 let modoAuth = "cadastro";
@@ -86,12 +98,13 @@ function mostrarAuth(modo) {
   $("#aba-cadastro").setAttribute("aria-selected", c);
   $("#aba-entrar").setAttribute("aria-selected", !c);
   $("#campo-nome").hidden = !c;
-  $("#auth-titulo").textContent = c ? "Crie sua conta" : "Entre na sua conta";
-  $("#auth-sub").textContent = c ? "Depois você envia o currículo e a primeira busca começa." : "Suas vagas e o seu perfil continuam onde você deixou.";
-  $("#btn-auth").textContent = c ? "Criar conta" : "Entrar";
+  $("#auth-titulo").textContent = c ? L("Crie sua conta", "Create your account") : L("Entre na sua conta", "Sign in to your account");
+  $("#auth-sub").textContent = c ? L("Depois você envia o currículo e a primeira busca começa.", "Then you upload your résumé and the first search starts.")
+    : L("Suas vagas e o seu perfil continuam onde você deixou.", "Your jobs and profile are right where you left them.");
+  $("#btn-auth").textContent = c ? L("Criar conta", "Create account") : L("Entrar", "Sign in");
   $("input[name=senha]").autocomplete = c ? "new-password" : "current-password";
   $("#erro-auth").textContent = "";
-  document.title = (c ? "Criar conta" : "Entrar") + " | Job Hunter";
+  document.title = (c ? L("Criar conta", "Create account") : L("Entrar", "Sign in")) + " | Job Hunter";
 }
 $("#aba-cadastro").onclick = () => { history.replaceState(null, "", "#cadastro"); mostrarAuth("cadastro"); };
 $("#aba-entrar").onclick = () => { history.replaceState(null, "", "#entrar"); mostrarAuth("entrar"); };
@@ -103,10 +116,10 @@ $("#form-auth").onsubmit = async (e) => {
   erro.textContent = "";
   if (modoAuth === "cadastro") {
     dados.nome = f.get("nome").trim();
-    if (!dados.nome) return (erro.textContent = "Informe seu nome.");
+    if (!dados.nome) return (erro.textContent = L("Informe seu nome.", "Enter your name."));
   }
-  if (!dados.email.includes("@")) return (erro.textContent = "Informe um e-mail válido.");
-  if ((dados.senha || "").length < 6) return (erro.textContent = "A senha precisa ter pelo menos 6 caracteres.");
+  if (!dados.email.includes("@")) return (erro.textContent = L("Informe um e-mail válido.", "Enter a valid email."));
+  if ((dados.senha || "").length < 6) return (erro.textContent = L("A senha precisa ter pelo menos 6 caracteres.", "The password needs at least 6 characters."));
   const b = $("#btn-auth");
   b.disabled = true;
   try {
@@ -136,26 +149,25 @@ async function sair() {
 $("#btn-sair").onclick = sair;
 
 /* ---------------- início */
+function desenharUso() {
+  const u = $("#uso-ia");
+  if (!S.me) return;
+  if (S.me.ia) {
+    const pct = Math.round((100 * S.me.ia_restante_hoje) / S.me.limite_ia_dia);
+    u.innerHTML = L(`Análises com IA hoje: <b>${S.me.ia_restante_hoje} de ${S.me.limite_ia_dia}</b> disponíveis`, `AI analyses today: <b>${S.me.ia_restante_hoje} of ${S.me.limite_ia_dia}</b> left`)
+      + `<div class="trilho"><i style="width:${pct}%"></i></div>`;
+  } else {
+    u.textContent = L("IA não configurada neste servidor. As vagas recebem a análise rápida por palavras-chave.", "AI is not configured on this server. Jobs get the quick keyword analysis.");
+  }
+}
 async function carregarMe() {
   S.me = await api("/api/me");
   $("#quem-nome").textContent = S.me.nome;
-  const u = $("#uso-ia");
-  if (S.me.ia) {
-    const pct = Math.round((100 * S.me.ia_restante_hoje) / S.me.limite_ia_dia);
-    u.innerHTML = `Análises com IA hoje: <b style="color:#F1EEE8">${S.me.ia_restante_hoje} de ${S.me.limite_ia_dia}</b> disponíveis<div class="trilho"><i style="width:${pct}%"></i></div>`;
-  } else {
-    u.innerHTML = "IA não configurada neste servidor. As vagas recebem a análise rápida por palavras-chave.";
-  }
+  desenharUso();
 }
 
 async function iniciarApp(rotaInicial) {
-  try {
-    await carregarMe();
-  } catch (e) {
-    if (!S.token) return;
-    toast(e.message, true);
-    return;
-  }
+  try { await carregarMe(); } catch (e) { if (S.token) toast(e.message, true); return; }
   $("#tela-auth").hidden = true;
   $("#tela-app").hidden = false;
   try { S.fontes = await api("/api/fontes"); } catch { S.fontes = []; }
@@ -165,14 +177,16 @@ async function iniciarApp(rotaInicial) {
 }
 
 const ROTAS = { perfil: paginaPerfil, vagas: paginaVagas, candidaturas: paginaCandidaturas, painel: paginaPainel };
+const TITULOS = { perfil: ["Meu perfil", "My profile"], vagas: ["Vagas encontradas", "Jobs found"], candidaturas: ["Candidaturas", "Applications"], painel: ["Painel", "Dashboard"] };
 async function rotear() {
   if (!S.token) return mostrarAuth(location.hash === "#entrar" ? "entrar" : "cadastro");
   let rota = location.hash.slice(1);
   if (!ROTAS[rota]) rota = S.me?.tem_curriculo ? "vagas" : "perfil";
   $$(".menu a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
-  document.title = { perfil: "Meu perfil", vagas: "Vagas encontradas", candidaturas: "Candidaturas", painel: "Painel" }[rota] + " | Job Hunter";
+  document.title = L(...TITULOS[rota]) + " | Job Hunter";
   clearInterval(S.timer);
-  await ROTAS[rota]();
+  try { await ROTAS[rota](); } catch (e) { toast(e.message, true); }
+  finalizarPagina();
   $("#conteudo").focus({ preventScroll: true });
 }
 window.addEventListener("hashchange", () => {
@@ -181,13 +195,17 @@ window.addEventListener("hashchange", () => {
   rotear();
 });
 document.addEventListener("click", (e) => { if (e.target.closest("[data-acao=sair]")) sair(); });
+document.addEventListener("jh:lingua", () => {
+  if (!$("#tela-auth").hidden) return mostrarAuth(modoAuth);
+  if (S.token && S.me) { desenharUso(); rotear(); }
+});
 
 /* ---------------- perfil */
-function fichas(id, valores, classe = "", placeholder = "Digite e tecle Enter") {
-  return `<div class="fichas ${classe}" data-fichas="${id}">${valores.map((v) => fichaHtml(v)).join("")}
-    <input aria-label="Adicionar" placeholder="${esc(placeholder)}"></div>`;
+function fichas(id, valores, classe = "", placeholder) {
+  return `<div class="fichas ${classe}" data-fichas="${id}">${valores.map(fichaHtml).join("")}
+    <input aria-label="${L("Adicionar", "Add")}" placeholder="${esc(placeholder || L("Digite e tecle Enter", "Type and press Enter"))}"></div>`;
 }
-const fichaHtml = (v) => `<span class="ficha" data-v="${esc(v)}">${esc(v)}<button type="button" aria-label="Remover ${esc(v)}">×</button></span>`;
+const fichaHtml = (v) => `<span class="ficha" data-v="${esc(v)}">${esc(v)}<button type="button" aria-label="${L("Remover", "Remove")} ${esc(v)}">×</button></span>`;
 function ligarFichas(raiz) {
   $$("[data-fichas]", raiz).forEach((box) => {
     const inp = $("input", box);
@@ -198,7 +216,7 @@ function ligarFichas(raiz) {
     };
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); }
-      if (e.key === "Backspace" && !inp.value) box.querySelector(".ficha:last-of-type")?.remove();
+      if (e.key === "Backspace" && !inp.value) $$(".ficha", box).pop()?.remove();
     });
     inp.addEventListener("blur", add);
     box.addEventListener("click", (e) => { if (e.target.matches(".ficha button")) e.target.parentElement.remove(); else inp.focus(); });
@@ -206,14 +224,14 @@ function ligarFichas(raiz) {
 }
 const lerFichas = (box) => $$(".ficha", box).map((f) => f.dataset.v);
 
-function zonaCurriculo(titulo, texto) {
+function zonaCurriculo() {
   return `<label class="solta" id="solta" tabindex="0">
-    ${icone.upload}<h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
-    <span class="btn btn-primario">Escolher arquivo PDF</span>
+    ${icone.upload}<h2>${L("Arraste o currículo aqui", "Drop your résumé here")}</h2>
+    <p>${L("PDF com texto (não escaneado), até 5 MB.", "Text-based PDF (not scanned), up to 5 MB.")}</p>
+    <span class="btn btn-primario">${L("Escolher arquivo PDF", "Choose PDF file")}</span>
     <input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr">
   </label>`;
 }
-
 function ligarCurriculo() {
   const zona = $("#solta"), inp = $("#arquivo-cv");
   if (!zona) return;
@@ -225,28 +243,30 @@ function ligarCurriculo() {
 }
 
 async function enviarCurriculo(arq) {
-  if (arq.size > 5 * 1024 * 1024) return toast("O arquivo passa de 5 MB. Envie uma versão menor do PDF.", true);
+  if (arq.size > 5 * 1024 * 1024) return toast(L("O arquivo passa de 5 MB. Envie uma versão menor do PDF.", "The file is over 5 MB. Upload a smaller PDF."), true);
   const ehTexto = arq.type === "text/plain" || /\.txt$/i.test(arq.name);
   const area = $("#area-cv");
-  area.innerHTML = `<div class="lendo"><span class="giro"></span><div>A IA está lendo ${esc(arq.name)} e montando o seu perfil. Leva alguns segundos.</div></div>`;
+  area.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L(`A IA está lendo ${esc(arq.name)} e montando o seu perfil. Leva alguns segundos.`, `The AI is reading ${esc(arq.name)} and building your profile. This takes a few seconds.`)}</div></div>`;
   try {
     const corpo = { nome: arq.name };
     if (ehTexto) corpo.texto = await arq.text();
     else corpo.pdf_base64 = await new Promise((ok, falha) => {
       const fr = new FileReader();
       fr.onload = () => ok(String(fr.result).split(",")[1]);
-      fr.onerror = () => falha(new Error("Não consegui abrir o arquivo."));
+      fr.onerror = () => falha(new Error(L("Não consegui abrir o arquivo.", "Could not open the file.")));
       fr.readAsDataURL(arq);
     });
     const novo = !S.me.tem_curriculo;
     S.perfil = await api("/api/curriculo", { metodo: "POST", corpo });
     await carregarMe();
     S.perfilNovo = novo;
-    toast("Perfil montado a partir do seu currículo.");
-    paginaPerfil(true);
+    toast(L("Perfil montado a partir do seu currículo.", "Profile built from your résumé."));
+    await paginaPerfil(true);
+    finalizarPagina();
   } catch (e) {
     toast(e.message, true);
-    paginaPerfil();
+    await paginaPerfil();
+    finalizarPagina();
   }
 }
 
@@ -256,59 +276,65 @@ async function paginaPerfil(usarCache = false) {
   const p = S.perfil;
   if (!S.me.tem_curriculo) {
     c.innerHTML = `${topoMovel()}<div class="pagina"><div class="boas-vindas">
-      <div><h1>Comece pelo seu currículo, ${esc((S.me.nome || "").split(" ")[0])}</h1>
-        <p>A IA lê sua experiência, monta o perfil e define os cargos que combinam com você. Depois disso, a busca de vagas roda com um clique.</p></div>
-      <div id="area-cv">${zonaCurriculo("Arraste o currículo aqui", "PDF com texto (não escaneado), até 5 MB.")}</div>
-    </div></div>`;
+      <div><h1>${L(`Comece pelo seu currículo, ${esc((S.me.nome || "").split(" ")[0])}`, `Start with your résumé, ${esc((S.me.nome || "").split(" ")[0])}`)}</h1>
+        <p>${L("A IA lê sua experiência, monta o perfil e define os cargos que combinam com você. Depois disso, a busca de vagas roda com um clique.",
+          "The AI reads your experience, builds your profile and picks the roles that fit you. Then the job search runs with one click.")}</p></div>
+      <div id="area-cv">${zonaCurriculo()}</div></div></div>`;
     ligarCurriculo();
     return;
   }
   const ia = (p.perfil_motor || "").startsWith("IA");
+  const nivelOpc = Object.keys(NIVEIS).map((n) => `<option value="${n}" ${n === p.senioridade ? "selected" : ""}>${L(n, NIVEIS[n])}</option>`).join("");
   const fontesHtml = S.fontes.map((f) => `<label class="opcao"><input type="checkbox" name="fonte" value="${f.id}" ${p.fontes.includes(f.id) && f.ativa ? "checked" : ""} ${f.ativa ? "" : "disabled"}>
-      <span>${esc(f.nome)}${f.ativa ? "" : " (precisa de chave)"}</span></label>`).join("");
+      <span>${esc(f.nome)}${f.ativa ? "" : L(" (precisa de chave)", " (needs a key)")}</span></label>`).join("");
   c.innerHTML = `${topoMovel()}<div class="pagina">
-    <div class="cabeca"><div><h1>Meu perfil</h1><p>Montado a partir do currículo. A busca usa os cargos-alvo e as preferências daqui; ajuste o que quiser.</p></div>
-      <span class="motor ${ia ? "" : "local"}"><i></i>${ia ? "Lido pela IA" : "Lido pela análise rápida"}</span></div>
-    ${S.perfilNovo ? `<div class="chamada" style="margin-bottom:24px"><div><h2>Seu perfil está pronto</h2><p>Confira os cargos-alvo abaixo. Quando estiver tudo certo, comece a primeira busca.</p></div>
-      <button class="btn btn-primario btn-grande" data-acao="salvar-buscar">${icone.busca}Buscar vagas agora</button></div>` : ""}
-    <div class="painel-branco secao"><div class="arquivo"><div><b>${esc(p.curriculo_nome || "Currículo")}</b><br><span>${p.curriculo_caracteres.toLocaleString("pt-BR")} caracteres lidos${p.atualizado_em ? ", atualizado em " + new Date(p.atualizado_em).toLocaleDateString("pt-BR") : ""}</span></div>
-      <label class="btn btn-claro">Trocar currículo<input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr"></label></div>
-      <div id="area-cv"></div></div>
+    <div class="cabeca"><div><h1 class="vazado">${L("Meu perfil", "My profile")}</h1>
+      <p>${L("Montado a partir do currículo. A busca usa os cargos-alvo e as preferências daqui; ajuste o que quiser.", "Built from your résumé. The search uses the target roles and preferences below; edit anything.")}</p></div>
+      <span class="motor ${ia ? "" : "local"}"><i></i>${ia ? L("Lido pela IA", "Read by the AI") : L("Lido pela análise rápida", "Read by the quick analysis")}</span></div>
+    ${S.perfilNovo ? `<div class="bloco-inv chamada" style="margin-bottom:24px"><div><h2>${L("Seu perfil está pronto", "Your profile is ready")}</h2>
+      <p style="margin-top:8px">${L("Confira os cargos-alvo abaixo. Quando estiver tudo certo, comece a primeira busca.", "Check the target roles below. When everything looks right, start your first search.")}</p></div>
+      <button class="btn btn-primario btn-grande" data-acao="salvar-buscar">${icone.busca}${L("Buscar vagas agora", "Search jobs now")}</button></div>` : ""}
+    <div class="card secao"><div class="arquivo"><div><b>${esc(p.curriculo_nome || L("Currículo", "Résumé"))}</b><br>
+      <span>${L(`${p.curriculo_caracteres.toLocaleString(LOC())} caracteres lidos`, `${p.curriculo_caracteres.toLocaleString(LOC())} characters read`)}${p.atualizado_em ? L(", atualizado em ", ", updated on ") + new Date(p.atualizado_em).toLocaleDateString(LOC()) : ""}</span></div>
+      <label class="btn btn-sec">${L("Trocar currículo", "Replace résumé")}<input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr"></label></div>
+      <div id="area-cv" style="margin-top:12px"></div></div>
 
     <form id="form-perfil">
-    <div class="painel-branco secao"><h2>Como a IA leu você</h2><p class="apoio">Tudo aqui veio do currículo. Nada foi inventado; se algo estiver errado, corrija.</p>
+    <div class="card secao"><h2>${L("Como a IA leu você", "How the AI read you")}</h2><p class="apoio">${L("Tudo aqui veio do currículo. Nada foi inventado; se algo estiver errado, corrija.", "Everything here came from your résumé. Nothing was invented; if something is wrong, fix it.")}</p>
       <div class="perfil-grade">
-        <label class="campo">Nome<input class="entrada" name="nome" value="${esc(p.nome)}"></label>
-        <label class="campo">Título profissional<input class="entrada" name="titulo" value="${esc(p.titulo)}"></label>
-        <label class="campo">Senioridade<select class="entrada" name="senioridade">${NIVEIS.map((n) => `<option ${n === p.senioridade ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-        <label class="campo">Anos de experiência<input class="entrada" name="anos_experiencia" type="number" min="0" max="60" value="${p.anos_experiencia}"></label>
-        <label class="campo inteiro">Resumo<textarea class="entrada" name="resumo">${esc(p.resumo)}</textarea></label>
-        <div class="campo inteiro"><span>Cargos-alvo <small>os termos que a busca digita nos sites de vagas</small></span>${fichas("cargos_alvo", p.cargos_alvo, "alvo", "Adicionar cargo")}</div>
-        <div class="campo"><span>Competências</span>${fichas("competencias", p.competencias)}</div>
-        <div class="campo"><span>Ferramentas</span>${fichas("ferramentas", p.ferramentas)}</div>
-        <div class="campo"><span>Combinação rara <small>o que, junto, poucas pessoas têm</small></span>${fichas("combinacao_rara", p.combinacao_rara, "rara")}</div>
-        <div class="campo"><span>Idiomas <small>no formato Inglês: Avançado</small></span>${fichas("idiomas", p.idiomas.map((i) => i.idioma + (i.nivel ? ": " + i.nivel : "")))}</div>
-        ${p.destaques.length ? `<div class="campo inteiro"><span>Resultados que a IA destacou</span><ul class="destaques">${p.destaques.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></div>` : ""}
+        <label class="campo"><span>${L("Nome", "Name")}</span><input class="entrada" name="nome" value="${esc(p.nome)}"></label>
+        <label class="campo"><span>${L("Título profissional", "Professional title")}</span><input class="entrada" name="titulo" value="${esc(p.titulo)}"></label>
+        <label class="campo"><span>${L("Senioridade", "Seniority")}</span><select class="entrada" name="senioridade">${nivelOpc}</select></label>
+        <label class="campo"><span>${L("Anos de experiência", "Years of experience")}</span><input class="entrada" name="anos_experiencia" type="number" min="0" max="60" value="${p.anos_experiencia}"></label>
+        <label class="campo inteiro"><span>${L("Resumo", "Summary")}</span><textarea class="entrada" name="resumo">${esc(p.resumo)}</textarea></label>
+        <div class="campo inteiro"><span>${L("Cargos-alvo", "Target roles")} <small>${L("os termos que a busca digita nos sites de vagas", "the terms the search types into job sites")}</small></span>${fichas("cargos_alvo", p.cargos_alvo, "alvo", L("Adicionar cargo", "Add role"))}</div>
+        <div class="campo"><span>${L("Competências", "Skills")}</span>${fichas("competencias", p.competencias)}</div>
+        <div class="campo"><span>${L("Ferramentas", "Tools")}</span>${fichas("ferramentas", p.ferramentas)}</div>
+        <div class="campo"><span>${L("Combinação rara", "Rare skill mix")} <small>${L("o que, junto, poucas pessoas têm", "what few people have together")}</small></span>${fichas("combinacao_rara", p.combinacao_rara, "rara")}</div>
+        <div class="campo"><span>${L("Idiomas", "Languages")} <small>${L("no formato Inglês: Avançado", "as English: Advanced")}</small></span>${fichas("idiomas", p.idiomas.map((i) => i.idioma + (i.nivel ? ": " + i.nivel : "")))}</div>
+        ${p.destaques.length ? `<div class="campo inteiro"><span>${L("Resultados que a IA destacou", "Results the AI highlighted")}</span><ul class="destaques">${p.destaques.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></div>` : ""}
       </div></div>
 
-    <div class="painel-branco secao"><h2>Preferências de busca</h2><p class="apoio">Vagas fora destas preferências não entram nos resultados.</p>
+    <div class="card secao"><h2>${L("Preferências de busca", "Search preferences")}</h2><p class="apoio">${L("Vagas fora destas preferências não entram nos resultados.", "Jobs outside these preferences are left out of the results.")}</p>
       <div class="perfil-grade">
-        <div class="campo inteiro"><span>Modelos de trabalho</span><div class="opcoes">${Object.entries(MODELOS).map(([k, n]) =>
-          `<label class="opcao"><input type="checkbox" name="modelo" value="${k}" ${p.modelos.includes(k) ? "checked" : ""}><span>${n}</span></label>`).join("")}</div></div>
-        <div class="campo"><span>Cidades para vagas híbridas ou presenciais</span>${fichas("cidades", p.cidades, "", "Ex.: Fortaleza")}</div>
-        <label class="campo">Pretensão mínima mensal (R$)<small>em CLT; vagas PJ são comparadas com desconto de 30%</small><input class="entrada" name="pretensao_minima" type="number" min="0" step="100" value="${p.pretensao_minima || ""}" placeholder="Ex.: 3500"></label>
-        <div class="campo inteiro"><span>Vagas remotas de empresas de fora</span><div class="opcoes"><label class="opcao"><input type="checkbox" name="aceita_internacional" ${p.aceita_internacional ? "checked" : ""}><span>Incluir vagas internacionais que aceitam quem mora no Brasil</span></label></div></div>
-        <div class="campo inteiro"><span>Onde buscar</span><div class="opcoes">${fontesHtml}</div></div>
+        <div class="campo inteiro"><span>${L("Modelos de trabalho", "Work models")}</span><div class="opcoes">${Object.keys(MODELOS).map((k) =>
+          `<label class="opcao"><input type="checkbox" name="modelo" value="${k}" ${p.modelos.includes(k) ? "checked" : ""}><span>${nomeModelo(k)}</span></label>`).join("")}</div></div>
+        <div class="campo"><span>${L("Cidades para vagas híbridas ou presenciais", "Cities for hybrid or on-site jobs")}</span>${fichas("cidades", p.cidades, "", L("Ex.: Fortaleza", "E.g. Fortaleza"))}</div>
+        <label class="campo"><span>${L("Pretensão mínima mensal (R$)", "Minimum monthly salary (R$)")}</span><small>${L("em CLT; vagas PJ são comparadas com desconto de 30%", "as a CLT employee; contractor (PJ) offers are compared with a 30% discount")}</small>
+          <input class="entrada" name="pretensao_minima" type="number" min="0" step="100" value="${p.pretensao_minima || ""}" placeholder="3500"></label>
+        <div class="campo inteiro"><span>${L("Vagas remotas de empresas de fora", "Remote jobs at foreign companies")}</span><div class="opcoes"><label class="opcao"><input type="checkbox" name="aceita_internacional" ${p.aceita_internacional ? "checked" : ""}>
+          <span>${L("Incluir vagas internacionais que aceitam quem mora no Brasil", "Include international jobs open to people in Brazil")}</span></label></div></div>
+        <div class="campo inteiro"><span>${L("Onde buscar", "Where to search")}</span><div class="opcoes">${fontesHtml}</div></div>
       </div></div>
 
-    <div class="salvar-barra"><button class="btn btn-claro" type="submit">Salvar perfil</button>
-      <button class="btn btn-primario" type="button" data-acao="salvar-buscar">${icone.busca}Salvar e buscar vagas</button></div>
+    <div class="salvar-barra"><button class="btn btn-sec" type="submit">${L("Salvar perfil", "Save profile")}</button>
+      <button class="btn btn-primario" type="button" data-acao="salvar-buscar">${icone.busca}${L("Salvar e buscar vagas", "Save and search jobs")}</button></div>
     </form></div>`;
   ligarFichas(c);
   $("#arquivo-cv").addEventListener("change", (e) => { if (e.target.files[0]) enviarCurriculo(e.target.files[0]); });
-  $("#form-perfil").onsubmit = async (e) => { e.preventDefault(); if (await salvarPerfil()) toast("Perfil salvo."); };
+  $("#form-perfil").onsubmit = async (e) => { e.preventDefault(); if (await salvarPerfil()) toast(L("Perfil salvo.", "Profile saved.")); };
   $$("[data-acao=salvar-buscar]", c).forEach((b) => (b.onclick = async () => {
-    if (await salvarPerfil()) { S.perfilNovo = false; location.hash = "#vagas"; setTimeout(iniciarBusca, 50); }
+    if (await salvarPerfil()) { S.perfilNovo = false; location.hash = "#vagas"; setTimeout(iniciarBusca, 60); }
   }));
 }
 
@@ -327,57 +353,69 @@ async function salvarPerfil() {
     pretensao_minima: Number(f.pretensao_minima.value || 0),
     fontes: $$("input[name=fonte]:checked", f).map((i) => i.value),
   };
-  if (!corpo.cargos_alvo.length) { toast("Inclua pelo menos um cargo-alvo: é o que a busca digita nos sites.", true); return false; }
-  if (!corpo.modelos.length) { toast("Escolha pelo menos um modelo de trabalho.", true); return false; }
-  if (!corpo.fontes.length) { toast("Escolha pelo menos um lugar para buscar.", true); return false; }
+  if (!corpo.cargos_alvo.length) { toast(L("Inclua pelo menos um cargo-alvo: é o que a busca digita nos sites.", "Add at least one target role: it is what the search types into the sites."), true); return false; }
+  if (!corpo.modelos.length) { toast(L("Escolha pelo menos um modelo de trabalho.", "Choose at least one work model."), true); return false; }
+  if (!corpo.fontes.length) { toast(L("Escolha pelo menos um lugar para buscar.", "Choose at least one place to search."), true); return false; }
   try { S.perfil = await api("/api/perfil", { metodo: "PUT", corpo }); return true; }
   catch (e) { toast(e.message, true); return false; }
 }
 
 /* ---------------- busca e vagas encontradas */
+function mensagemBusca(b) {
+  if (!b) return "";
+  if (b.status === "erro") return L("A busca parou por um erro interno. Tente de novo.", "The search stopped because of an internal error. Try again.");
+  if (b.status !== "concluida") return "";
+  const sem = (b.sem_resposta || []).join(", ");
+  const base = b.novas ? L(`${b.novas} vagas novas para o seu perfil.`, `${b.novas} new jobs for your profile.`)
+    : L("Nenhuma vaga nova desta vez. Tente ampliar os cargos-alvo ou os modelos de trabalho no Perfil.", "No new jobs this time. Try adding target roles or work models in your profile.");
+  return base + (sem ? L(` Sem resposta agora: ${sem}.`, ` Not responding right now: ${sem}.`) : "");
+}
+
 function htmlChamada() {
   const b = S.busca, rodando = b && b.status === "rodando";
   const termos = (S.perfil?.cargos_alvo || []).map((t) => `<span>${esc(t)}</span>`).join("");
   if (!rodando) {
-    const ultima = b ? `Última busca em ${new Date(b.criado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.` : "Você ainda não fez nenhuma busca.";
-    return `<div class="chamada"><div><h2>Buscar novas vagas</h2><p>${ultima} A busca usa os cargos-alvo do seu perfil:</p><div class="termos">${termos}</div>
-      ${b?.mensagem ? `<p class="aviso-fim">${esc(b.mensagem)}</p>` : ""}</div>
-      <button class="btn btn-primario btn-grande" data-acao="buscar">${icone.busca}Buscar vagas</button></div>`;
+    const ultima = b ? L(`Última busca em ${new Date(b.criado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.`, `Last search on ${new Date(b.criado_em).toLocaleString("en-US", { dateStyle: "short", timeStyle: "short" })}.`)
+      : L("Você ainda não fez nenhuma busca.", "You have not searched yet.");
+    const msg = mensagemBusca(b);
+    return `<div class="bloco-inv chamada"><div><h2>${L("Buscar novas vagas", "Search for new jobs")}</h2>
+      <p style="margin-top:8px">${ultima} ${L("A busca usa os cargos-alvo do seu perfil:", "The search uses your profile's target roles:")}</p><div class="termos">${termos}</div>
+      ${msg ? `<p class="aviso-fim">${esc(msg)}</p>` : ""}</div>
+      <button class="btn btn-primario btn-grande" data-acao="buscar">${icone.busca}${L("Buscar vagas", "Search jobs")}</button></div>`;
   }
   const fontes = Object.values(b.fontes || {});
-  const etapa = { preparando: "Preparando a busca", buscando: "Procurando nos sites de vagas", detalhando: "Abrindo os anúncios",
-    analisando: "A IA está lendo as vagas e comparando com o seu currículo" }[b.etapa] || "Buscando";
-  const pct = b.total_ia ? Math.round((100 * b.analisadas_ia) / b.total_ia) : b.etapa === "analisando" ? 5 : 0;
-  return `<div class="chamada" aria-live="polite"><div style="grid-column:1/-1"><h2>${etapa}</h2>
-    <p>${b.encontradas || 0} anúncios encontrados até agora${b.novas ? `, ${b.novas} novos para o seu perfil` : ""}.</p>
-    <div class="progresso"><div class="etapas">${fontes.map((f) => `<div class="etapa-fonte"><b><span class="ponto ${f.status}"></span>${esc(f.nome)}</b>
-      <small>${f.status === "buscando" ? "procurando" : f.status === "erro" ? esc(f.erro || "sem resposta") : `${f.n} anúncios`}</small></div>`).join("")}</div>
-      ${b.etapa === "analisando" ? `<div><p style="margin:0 0 8px">${b.analisadas_ia} de ${b.total_ia} vagas analisadas pela IA</p><div class="barra-ia"><i style="width:${pct}%"></i></div></div>` : ""}
-    </div></div></div>`;
+  const etapas = { preparando: ["Preparando a busca", "Getting the search ready"], buscando: ["Procurando nos sites de vagas", "Searching job sites"],
+    detalhando: ["Abrindo os anúncios", "Opening the job ads"], analisando: ["A IA está lendo as vagas e comparando com o seu currículo", "The AI is reading the jobs and comparing them with your résumé"] };
+  const etapa = L(...(etapas[b.etapa] || etapas.preparando));
+  const pct = b.total_ia ? Math.round((100 * b.analisadas_ia) / b.total_ia) : 5;
+  const status = (f) => f.status === "buscando" ? L("procurando", "searching") : f.status === "erro" ? L(...(ERRO_FONTE[f.erro] || ERRO_FONTE.sem_resposta)) : L(`${f.n} anúncios`, `${f.n} listings`);
+  return `<div class="bloco-inv" aria-live="polite"><h2>${etapa}</h2>
+    <p style="margin-top:8px">${L(`${b.encontradas || 0} anúncios encontrados até agora`, `${b.encontradas || 0} listings found so far`)}${b.novas ? L(`, ${b.novas} novos para o seu perfil`, `, ${b.novas} new for your profile`) : ""}.</p>
+    <div class="progresso"><div class="etapas">${fontes.map((f) => `<div class="etapa-fonte"><b><span class="ponto ${f.status}"></span>${esc(f.nome)}</b><small>${status(f)}</small></div>`).join("")}</div>
+      ${b.etapa === "analisando" ? `<div><p style="margin:0 0 8px">${L(`${b.analisadas_ia} de ${b.total_ia} vagas analisadas pela IA`, `${b.analisadas_ia} of ${b.total_ia} jobs analysed by the AI`)}</p><div class="barra-ia"><i style="width:${pct}%"></i></div></div>` : ""}
+    </div></div>`;
 }
 
 async function iniciarBusca() {
   try {
-    const r = await api("/api/buscas", { metodo: "POST" });
+    const r = await api("/api/buscas", { metodo: "POST", corpo: { lingua: EN() ? "en" : "pt" } });
     S.busca = await api(`/api/buscas/${r.id}`);
     desenharChamada();
     acompanharBusca();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(e.message, true); desenharChamada(); }
 }
 
 function acompanharBusca() {
   clearInterval(S.timer);
   if (!S.busca || S.busca.status !== "rodando") return;
   S.timer = setInterval(async () => {
-    try {
-      S.busca = await api(`/api/buscas/${S.busca.id}`);
-    } catch { return; }
+    try { S.busca = await api(`/api/buscas/${S.busca.id}`); } catch { return; }
     if (location.hash.slice(1) === "vagas") desenharChamada();
     if (S.busca.status !== "rodando") {
       clearInterval(S.timer);
       await carregarMe();
-      if (location.hash.slice(1) === "vagas") { await carregarVagas(); desenharResultados(); }
-      toast(S.busca.status === "erro" ? (S.busca.mensagem || "A busca parou.") : (S.busca.mensagem || "Busca concluída."), S.busca.status === "erro");
+      if (location.hash.slice(1) === "vagas") { await carregarVagas(); desenharFiltroFontes(); desenharResultados(); }
+      toast(mensagemBusca(S.busca), S.busca.status === "erro");
     }
   }, 1500);
 }
@@ -396,27 +434,35 @@ async function carregarVagas() {
   $("#cont-vagas").textContent = n ? String(n) : "";
 }
 
+function desenharFiltroFontes() {
+  const sel = $("#f-fonte");
+  if (!sel) return;
+  const fontes = [...new Set(S.vagas.map((v) => v.fonte))].sort();
+  sel.innerHTML = `<option value="">${L("Todas as fontes", "All sources")}</option>` + fontes.map((f) => `<option>${esc(f)}</option>`).join("");
+  sel.value = fontes.includes(S.filtros.fonte) ? S.filtros.fonte : "";
+}
+
 async function paginaVagas() {
   const c = $("#conteudo");
   if (!S.me.tem_curriculo) { location.hash = "#perfil"; return; }
   [S.perfil, S.busca] = await Promise.all([S.perfil ? S.perfil : api("/api/perfil"), api("/api/buscas/ultima")]);
   await carregarVagas();
   c.innerHTML = `${topoMovel()}<div class="pagina">
-    <div class="cabeca"><div><h1>Vagas encontradas</h1><p>Vagas reais, ordenadas pelo que vale mais a pena: o índice de match vezes a chance de você se destacar.</p></div></div>
+    <div class="cabeca"><div><h1 class="vazado">${L("Vagas encontradas", "Jobs found")}</h1>
+      <p>${L("Vagas reais, ordenadas pelo que vale mais a pena: o índice de match vezes a chance de você se destacar.", "Real openings, ranked by what is most worth it: the match index times your chance to stand out.")}</p></div></div>
     <div id="zona-busca"></div>
-    <div class="filtros" role="group" aria-label="Filtros">
-      <select class="entrada" id="f-lista" aria-label="Quais vagas"><option value="todas">Novas e salvas</option><option value="Encontrada">Só as novas</option><option value="Salva">Só as salvas</option></select>
-      <select class="entrada" id="f-fonte" aria-label="Fonte"><option value="">Todas as fontes</option></select>
-      <select class="entrada" id="f-minimo" aria-label="Match mínimo"><option value="0">Qualquer match</option><option value="50">Match a partir de 50%</option><option value="65">A partir de 65%</option><option value="80">A partir de 80%</option></select>
-      <select class="entrada" id="f-ordem" aria-label="Ordenar"><option value="prioridade">Mais vale a pena</option><option value="indice">Maior match</option><option value="recentes">Mais recentes</option></select>
+    <div class="filtros" role="group" aria-label="${L("Filtros", "Filters")}">
+      <select class="entrada" id="f-lista" aria-label="${L("Quais vagas", "Which jobs")}"><option value="todas">${L("Novas e salvas", "New and saved")}</option><option value="Encontrada">${L("Só as novas", "New only")}</option><option value="Salva">${L("Só as salvas", "Saved only")}</option></select>
+      <select class="entrada" id="f-fonte" aria-label="${L("Fonte", "Source")}"></select>
+      <select class="entrada" id="f-minimo" aria-label="${L("Match mínimo", "Minimum match")}"><option value="0">${L("Qualquer match", "Any match")}</option><option value="50">${L("Match a partir de 50%", "Match from 50%")}</option><option value="65">${L("A partir de 65%", "From 65%")}</option><option value="80">${L("A partir de 80%", "From 80%")}</option></select>
+      <select class="entrada" id="f-ordem" aria-label="${L("Ordenar", "Sort")}"><option value="prioridade">${L("Mais vale a pena", "Most worth it")}</option><option value="indice">${L("Maior match", "Highest match")}</option><option value="recentes">${L("Mais recentes", "Most recent")}</option></select>
       <span class="conta" id="f-conta"></span>
     </div>
     <div class="resultados" id="resultados"></div></div>`;
   desenharChamada();
-  const fontes = [...new Set(S.vagas.map((v) => v.fonte))].sort();
-  $("#f-fonte").insertAdjacentHTML("beforeend", fontes.map((f) => `<option>${esc(f)}</option>`).join(""));
+  desenharFiltroFontes();
   const F = S.filtros;
-  $("#f-lista").value = F.lista; $("#f-fonte").value = F.fonte; $("#f-minimo").value = String(F.minimo); $("#f-ordem").value = F.ordem;
+  $("#f-lista").value = F.lista; $("#f-minimo").value = String(F.minimo); $("#f-ordem").value = F.ordem;
   ["lista", "fonte", "minimo", "ordem"].forEach((k) => ($(`#f-${k}`).onchange = (e) => { F[k] = k === "minimo" ? Number(e.target.value) : e.target.value; desenharResultados(); }));
   desenharResultados();
   acompanharBusca();
@@ -431,11 +477,12 @@ function desenharResultados() {
   lista = lista.filter((v) => v.indice >= F.minimo);
   if (F.ordem === "indice") lista.sort((a, b) => b.indice - a.indice);
   if (F.ordem === "recentes") lista.sort((a, b) => (b.publicado_em || b.criado_em).localeCompare(a.publicado_em || a.criado_em));
-  $("#f-conta").textContent = lista.length ? `${lista.length} ${lista.length === 1 ? "vaga" : "vagas"}` : "";
+  $("#f-conta").textContent = lista.length ? (lista.length === 1 ? L("1 vaga", "1 job") : L(`${lista.length} vagas`, `${lista.length} jobs`)) : "";
   if (!lista.length) {
     const nunca = !S.vagas.length;
-    caixa.innerHTML = `<div class="vazio-grande"><h2>${nunca ? "Nenhuma vaga ainda" : "Nenhuma vaga com esses filtros"}</h2>
-      <p>${nunca ? "Clique em Buscar vagas. A IA procura nos sites, lê cada anúncio e compara com o seu currículo." : "Mude os filtros ou faça uma nova busca."}</p></div>`;
+    caixa.innerHTML = `<div class="vazio-grande"><h2>${nunca ? L("Nenhuma vaga ainda", "No jobs yet") : L("Nenhuma vaga com esses filtros", "No jobs match these filters")}</h2>
+      <p>${nunca ? L("Clique em Buscar vagas. A IA procura nos sites, lê cada anúncio e compara com o seu currículo.", "Click Search jobs. The AI searches the sites, reads each ad and compares it with your résumé.")
+        : L("Mude os filtros ou faça uma nova busca.", "Change the filters or run a new search.")}</p></div>`;
     return;
   }
   caixa.innerHTML = lista.map(cartaoVaga).join("");
@@ -444,57 +491,59 @@ function desenharResultados() {
 function cartaoVaga(v) {
   const a = v.analise || {};
   const url = urlSegura(v.url);
-  const modelo = MODELOS[v.modelo] || "";
-  const salario = v.salario_texto || (a.salario_min || a.salario_max ? `R$ ${Math.round(a.salario_min || a.salario_max).toLocaleString("pt-BR")}${a.salario_max && a.salario_min && a.salario_max !== a.salario_min ? " a " + Math.round(a.salario_max).toLocaleString("pt-BR") : ""}${a.salario_estimado ? " (estimado)" : ""}` : "");
+  const fmt = (n) => Math.round(n).toLocaleString(LOC());
+  const salario = v.salario_texto || (a.salario_min || a.salario_max ? `R$ ${fmt(a.salario_min || a.salario_max)}${a.salario_max && a.salario_min && a.salario_max !== a.salario_min ? L(" a ", " to ") + fmt(a.salario_max) : ""}${a.salario_estimado ? L(" (estimado)", " (estimated)") : ""}` : "");
+  const contrato = a.contrato && a.contrato !== "Não informado" ? (EN() ? ({ "Estágio": "Internship", "Temporário": "Temporary", PJ: "Contractor (PJ)" }[a.contrato] || a.contrato) : a.contrato) : "";
   const bolas = [1, 2, 3, 4, 5].map((i) => `<i class="${i <= v.chance ? "on" : ""}"></i>`).join("");
   const lista = (xs, vazio) => (xs?.length ? xs.map((x) => `<li>${esc(x)}</li>`).join("") : `<li class="vazio">${vazio}</li>`);
   const partes = v.partes || {};
   const pesos = { cargo: 30, ferramentas: 20, salario: 15, modelo: 15, senioridade: 10, idioma: 10 };
-  const nomes = { cargo: "Cargo", ferramentas: "Ferramentas", salario: "Salário", modelo: "Modelo", senioridade: "Senioridade", idioma: "Idioma" };
+  const nomes = { cargo: ["Cargo", "Role"], ferramentas: ["Ferramentas", "Tools"], salario: ["Salário", "Salary"], modelo: ["Modelo", "Work model"], senioridade: ["Senioridade", "Seniority"], idioma: ["Idioma", "Language"] };
   const ajuste = Math.max(-15, (a.penalidades || []).reduce((s, p) => s + Number(p[1] || 0), 0));
   const salva = v.status === "Salva";
+  const atende = { sim: L("atende", "met"), parcial: L("atende em parte", "partly met"), nao: L("não aparece", "not shown") };
   return `<article class="vaga ${salva ? "salva" : ""}" data-id="${v.id}">
-    <div class="medidor"><div class="pct">${v.indice}<small>%</small></div><div class="faixa">${esc(v.faixa)}</div><div class="trilho"><i style="width:${Math.max(4, v.indice)}%;background:${corMatch(v.indice)}"></i></div></div>
+    <div class="medidor"><div class="pct">${v.indice}<small>%</small></div><div class="faixa">${L(...(FAIXA[v.faixa] || FAIXA.parcial))}</div><div class="trilho"><i style="width:${Math.max(4, v.indice)}%;background:${corMatch(v.indice)}"></i></div></div>
     <div class="vaga-corpo">
       <div class="vaga-topo"><div><h3>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(v.titulo)}</a>` : esc(v.titulo)}</h3><div class="empresa">${esc(v.empresa)}</div></div>
-        <span class="chance" title="${esc(v.motivo_chance)}">Chance de destaque <span class="bolas" aria-label="${v.chance} de 5">${bolas}</span></span></div>
+        <span class="chance" title="${esc(v.motivo_chance)}">${L("Chance de destaque", "Stand-out chance")} <span class="bolas" role="img" aria-label="${v.chance} ${L("de", "of")} 5">${bolas}</span></span></div>
       <div class="metas">
         <span class="meta fonte">${esc(v.fonte)}</span>
-        ${v.local || modelo ? `<span class="meta">${icone.local}${esc([modelo, v.local].filter(Boolean).join(", "))}</span>` : ""}
-        ${a.contrato && a.contrato !== "Não informado" ? `<span class="meta">${esc(a.contrato)}</span>` : ""}
+        ${v.local || v.modelo ? `<span class="meta">${icone.local}${esc([nomeModelo(v.modelo), v.local].filter(Boolean).join(", "))}</span>` : ""}
+        ${contrato ? `<span class="meta">${esc(contrato)}</span>` : ""}
         ${salario ? `<span class="meta">${icone.dinheiro}${esc(salario)}</span>` : ""}
-        ${v.candidatos != null ? `<span class="meta">${icone.pessoas}${v.candidatos} candidatos</span>` : ""}
+        ${v.candidatos != null ? `<span class="meta">${icone.pessoas}${v.candidatos} ${L("candidatos", "applicants")}</span>` : ""}
         ${relTempo(v.publicado_em) ? `<span class="meta">${icone.relogio}${relTempo(v.publicado_em)}</span>` : ""}
-        ${a.ia ? "" : `<span class="meta rapida" title="${esc(a.motor)}">Análise rápida</span>`}
+        ${a.ia ? "" : `<span class="meta rapida">${L("Análise rápida", "Quick analysis")}</span>`}
       </div>
       ${a.resumo_vaga ? `<p class="resumo-vaga">${esc(a.resumo_vaga)}</p>` : ""}
       ${a.encaixe ? `<p class="encaixe">${esc(a.encaixe)}</p>` : ""}
       <div class="forca">
-        <div class="forte"><h4>Você é forte em</h4><ul>${lista(a.pontos_fortes, "Nada do currículo bate diretamente com o anúncio.")}</ul></div>
-        <div class="fraco"><h4>Pontos de atenção</h4><ul>${lista(a.pontos_fracos, "Nenhuma lacuna importante.")}</ul></div>
+        <div class="forte"><h4>${L("Você é forte em", "You are strong in")}</h4><ul>${lista(a.pontos_fortes, L("Nada do currículo bate diretamente com o anúncio.", "Nothing in the résumé directly matches the ad."))}</ul></div>
+        <div class="fraco"><h4>${L("Pontos de atenção", "Watch out for")}</h4><ul>${lista(a.pontos_fracos, L("Nenhuma lacuna importante.", "No important gaps."))}</ul></div>
       </div>
       <div class="vaga-acoes">
-        ${salva ? `<button class="btn btn-claro" data-v="Encontrada">Remover dos salvos</button>` : `<button class="btn btn-primario" data-v="Salva">Salvar vaga</button>`}
-        <button class="btn btn-claro" data-carta>Mensagem de candidatura</button>
-        ${url ? `<a class="btn btn-claro" href="${esc(url)}" target="_blank" rel="noopener">Abrir anúncio ${icone.externo}</a>` : ""}
+        ${salva ? `<button class="btn btn-sec" data-v="Encontrada">${L("Remover dos salvos", "Unsave")}</button>` : `<button class="btn btn-primario" data-v="Salva">${L("Salvar vaga", "Save job")}</button>`}
+        <button class="btn btn-sec" data-carta>${L("Mensagem de candidatura", "Cover message")}</button>
+        ${url ? `<a class="btn btn-sec" href="${esc(url)}" target="_blank" rel="noopener">${L("Abrir anúncio", "Open ad")} ${icone.externo}</a>` : ""}
         <span class="direita">
-          ${!a.ia && S.me?.ia ? `<button class="btn btn-fantasma" data-reanalisar>Analisar com IA</button>` : ""}
-          <button class="btn btn-fantasma" data-v="Candidatada">Já me candidatei</button>
-          <button class="btn btn-fantasma" data-v="Descartada">Descartar</button></span>
+          ${!a.ia && S.me?.ia ? `<button class="btn btn-fantasma" data-reanalisar>${L("Analisar com IA", "Analyse with AI")}</button>` : ""}
+          <button class="btn btn-fantasma" data-v="Candidatada">${L("Já me candidatei", "I applied")}</button>
+          <button class="btn btn-fantasma" data-v="Descartada">${L("Descartar", "Dismiss")}</button></span>
       </div>
-      <details class="detalhes"><summary>Requisitos e como o match foi calculado</summary>
+      <details class="detalhes"><summary>${L("Requisitos e como o match foi calculado", "Requirements and how the match was calculated")}</summary>
         <div class="det-grade">
-          <div>${a.requisitos?.length ? `<p class="det-titulo">Requisitos da vaga x seu currículo</p><table class="reqs"><tbody>${a.requisitos.map((r) =>
-            `<tr><td><span class="st ${r.atende}" title="${r.atende === "sim" ? "atende" : r.atende === "parcial" ? "atende em parte" : "não aparece"}">${r.atende === "sim" ? "✓" : r.atende === "parcial" ? "~" : "×"}</span></td>
+          <div>${a.requisitos?.length ? `<p class="det-titulo">${L("Requisitos da vaga x seu currículo", "Job requirements vs. your résumé")}</p><table class="reqs"><tbody>${a.requisitos.map((r) =>
+            `<tr><td><span class="st ${r.atende}" title="${atende[r.atende]}">${r.atende === "sim" ? "✓" : r.atende === "parcial" ? "~" : "×"}</span></td>
             <td>${esc(r.requisito)}<div class="ev">${esc(r.evidencia)}</div></td></tr>`).join("")}</tbody></table>` : ""}
-            ${a.palavras_chave_faltando?.length ? `<p class="det-titulo">Palavras-chave para incluir no currículo, se forem verdade</p><div class="palavras">${a.palavras_chave_faltando.map((k) => `<span>${esc(k)}</span>`).join("")}</div>` : ""}
-            ${a.dica ? `<p class="det-titulo">Dica para a candidatura</p><p style="font-size:14px">${esc(a.dica)}</p>` : ""}</div>
-          <div><p class="det-titulo">Como chegamos a ${v.indice}%</p><div class="conta-match">${Object.keys(pesos).map((k) =>
-            `<div><span>${nomes[k]}</span><span class="t"><i style="width:${Math.round((100 * (partes[k] || 0)) / pesos[k])}%"></i></span><b>${Math.round(partes[k] || 0)}/${pesos[k]}</b></div>`).join("")}
-            <div><span>Ajustes</span><span></span><b>${ajuste}</b></div></div>
-            <p class="nota-texto">Ajustes descontam até 15 pontos pelos requisitos obrigatórios que o currículo não mostra.${a.salario_estimado ? " O salário foi estimado pela IA e vale 80% da nota." : ""}</p>
-            <p class="det-titulo">Chance de destaque: ${v.chance} de 5</p><p class="nota-texto" style="margin-top:0">${esc(v.motivo_chance)}.</p>
-            <p class="nota-texto">${esc(a.motor || "")}</p></div>
+            ${a.palavras_chave_faltando?.length ? `<p class="det-titulo">${L("Palavras-chave para o currículo, se forem verdade", "Keywords for your résumé, if true")}</p><div class="palavras">${a.palavras_chave_faltando.map((k) => `<span>${esc(k)}</span>`).join("")}</div>` : ""}
+            ${a.dica ? `<p class="det-titulo">${L("Dica para a candidatura", "Application tip")}</p><p style="font-size:14px">${esc(a.dica)}</p>` : ""}</div>
+          <div><p class="det-titulo">${L(`Como chegamos a ${v.indice}%`, `How we got to ${v.indice}%`)}</p><div class="conta-match">${Object.keys(pesos).map((k) =>
+            `<div><span>${L(...nomes[k])}</span><span class="t"><i style="width:${Math.round((100 * (partes[k] || 0)) / pesos[k])}%"></i></span><b>${Math.round(partes[k] || 0)}/${pesos[k]}</b></div>`).join("")}
+            <div><span>${L("Ajustes", "Adjustments")}</span><span></span><b>${ajuste}</b></div></div>
+            <p class="nota-texto">${L("Ajustes descontam até 15 pontos pelos requisitos obrigatórios que o currículo não mostra.", "Adjustments take off up to 15 points for required items the résumé does not show.")}${a.salario_estimado ? L(" O salário foi estimado pela IA e vale 80% da nota.", " The salary was estimated by the AI and counts at 80%.") : ""}</p>
+            <p class="det-titulo">${L(`Chance de destaque: ${v.chance} de 5`, `Stand-out chance: ${v.chance} of 5`)}</p><p class="nota-texto" style="margin-top:0">${esc(v.motivo_chance)}.</p>
+            <p class="nota-texto">${a.ia ? L("Analisada pela IA", "Analysed by the AI") : L("Análise rápida por palavras-chave", "Quick keyword analysis")}</p></div>
         </div></details>
     </div></article>`;
 }
@@ -511,7 +560,9 @@ document.addEventListener("click", async (e) => {
     try {
       const r = await api(`/api/vagas/${id}`, { metodo: "PATCH", corpo: { status: novo } });
       Object.assign(v, r);
-      toast({ Salva: "Vaga salva. Ela também aparece em Candidaturas.", Candidatada: "Marcada como candidatada.", Descartada: "Vaga descartada.", Encontrada: "Removida dos salvos." }[novo]);
+      const msgs = { Salva: ["Vaga salva. Ela também aparece em Candidaturas.", "Job saved. It also shows up in Applications."], Candidatada: ["Marcada como candidatada.", "Marked as applied."],
+        Descartada: ["Vaga descartada.", "Job dismissed."], Encontrada: ["Removida dos salvos.", "Removed from saved."] };
+      toast(L(...msgs[novo]));
       await carregarVagas();
       desenharResultados();
     } catch (err) { toast(err.message, true); bStatus.disabled = false; }
@@ -519,9 +570,9 @@ document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-carta]")) abrirCarta(v);
   const re = e.target.closest("[data-reanalisar]");
   if (re) {
-    re.disabled = true; re.textContent = "Analisando...";
-    try { Object.assign(v, await api(`/api/vagas/${id}/analisar`, { metodo: "POST" })); await carregarMe(); desenharResultados(); toast("Vaga analisada pela IA."); }
-    catch (err) { toast(err.message, true); re.disabled = false; re.textContent = "Analisar com IA"; }
+    re.disabled = true; re.textContent = L("Analisando...", "Analysing...");
+    try { Object.assign(v, await api(`/api/vagas/${id}/analisar`, { metodo: "POST" })); await carregarMe(); desenharResultados(); toast(L("Vaga analisada pela IA.", "Job analysed by the AI.")); }
+    catch (err) { toast(err.message, true); re.disabled = false; re.textContent = L("Analisar com IA", "Analyse with AI"); }
   }
 });
 
@@ -536,26 +587,27 @@ function abrirDialogo(html) {
 $("#dlg").addEventListener("click", (e) => { if (e.target.id === "dlg") e.target.close(); });
 
 async function abrirCarta(v) {
-  abrirDialogo(`<div class="dlg-in"><h2>Mensagem de candidatura</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}</p>
-    <div class="lendo"><span class="giro"></span>Escrevendo com base no seu currículo e no anúncio...</div></div>`);
+  const titulo = L("Mensagem de candidatura", "Cover message");
+  abrirDialogo(`<div class="dlg-in"><h2>${titulo}</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}</p>
+    <div class="lendo"><span class="giro"></span>${L("Escrevendo com base no seu currículo e no anúncio...", "Writing from your résumé and the job ad...")}</div></div>`);
   try {
     const r = await api(`/api/vagas/${v.id}/carta`, { metodo: "POST" });
     await carregarMe();
     const url = urlSegura(v.url);
-    abrirDialogo(`<div class="dlg-in"><h2>Mensagem de candidatura</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}. Revise antes de enviar.</p>
-      <label class="campo">Assunto<input class="entrada" id="carta-assunto" value="${esc(r.assunto)}"></label>
-      <label class="campo">Mensagem<textarea class="entrada" id="carta-msg" style="min-height:260px">${esc(r.mensagem)}</textarea></label>
-      <p class="nota-texto" style="margin:0">${esc(r.motor)}</p>
-      <div class="dlg-acoes"><button class="btn btn-fantasma" data-fechar>Fechar</button>
-        ${url ? `<a class="btn btn-claro" href="${esc(url)}" target="_blank" rel="noopener">Abrir anúncio ${icone.externo}</a>` : ""}
-        <button class="btn btn-primario" id="copiar">Copiar mensagem</button></div></div>`);
+    abrirDialogo(`<div class="dlg-in"><h2>${titulo}</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}. ${L("Revise antes de enviar.", "Review before sending.")}</p>
+      <label class="campo"><span>${L("Assunto", "Subject")}</span><input class="entrada" id="carta-assunto" value="${esc(r.assunto)}"></label>
+      <label class="campo"><span>${L("Mensagem", "Message")}</span><textarea class="entrada" id="carta-msg" style="min-height:260px">${esc(r.mensagem)}</textarea></label>
+      <p class="nota-texto" style="margin:0">${r.ia ? L("Escrita pela IA", "Written by the AI") : L("Modelo pronto (sem IA)", "Template (no AI)")}</p>
+      <div class="dlg-acoes"><button class="btn btn-fantasma" data-fechar>${L("Fechar", "Close")}</button>
+        ${url ? `<a class="btn btn-sec" href="${esc(url)}" target="_blank" rel="noopener">${L("Abrir anúncio", "Open ad")} ${icone.externo}</a>` : ""}
+        <button class="btn btn-primario" id="copiar">${L("Copiar mensagem", "Copy message")}</button></div></div>`);
     $("#copiar").onclick = async () => {
       const txt = `${$("#carta-assunto").value}\n\n${$("#carta-msg").value}`;
-      try { await navigator.clipboard.writeText(txt); toast("Mensagem copiada."); }
-      catch { $("#carta-msg").select(); toast("Selecionei o texto: copie com Ctrl+C."); }
+      try { await navigator.clipboard.writeText(txt); toast(L("Mensagem copiada.", "Message copied.")); }
+      catch { $("#carta-msg").select(); toast(L("Selecionei o texto: copie com Ctrl+C.", "Text selected: copy it with Ctrl+C.")); }
     };
   } catch (e) {
-    abrirDialogo(`<div class="dlg-in"><h2>Não deu para escrever a mensagem</h2><p>${esc(e.message)}</p><div class="dlg-acoes"><button class="btn btn-primario" data-fechar>Fechar</button></div></div>`);
+    abrirDialogo(`<div class="dlg-in"><h2>${L("Não deu para escrever a mensagem", "Could not write the message")}</h2><p>${esc(e.message)}</p><div class="dlg-acoes"><button class="btn btn-primario" data-fechar>${L("Fechar", "Close")}</button></div></div>`);
   }
 }
 
@@ -564,15 +616,16 @@ async function paginaCandidaturas() {
   const c = $("#conteudo");
   await carregarVagas();
   const doQuadro = S.vagas.filter((v) => STATUS_QUADRO.includes(v.status));
-  c.innerHTML = `${topoMovel()}<div class="pagina" style="max-width:1280px">
-    <div class="cabeca"><div><h1>Candidaturas</h1><p>Arraste os cartões conforme o processo avança. Vagas salvas na busca entram aqui automaticamente.</p></div>
-      <div class="acoes"><button class="btn btn-claro" id="btn-manual">Adicionar vaga de outro site</button>
-      <button class="btn btn-primario" id="btn-excel">${icone.baixar}Exportar para Excel</button></div></div>
-    ${doQuadro.length ? "" : `<div class="vazio-grande" style="margin-bottom:20px"><h2>Seu quadro está vazio</h2><p>Salve vagas em Vagas encontradas ou adicione uma vaga que você achou em outro lugar.</p><a class="btn btn-primario" href="#vagas">Ver vagas encontradas</a></div>`}
+  c.innerHTML = `${topoMovel()}<div class="pagina" style="max-width:1320px">
+    <div class="cabeca"><div><h1 class="vazado">${L("Candidaturas", "Applications")}</h1>
+      <p>${L("Arraste os cartões conforme o processo avança. Vagas salvas na busca entram aqui automaticamente.", "Drag the cards as each process moves forward. Jobs you save in the search land here automatically.")}</p></div>
+      <div class="acoes"><button class="btn btn-sec" id="btn-manual">${L("Adicionar vaga de outro site", "Add a job from another site")}</button>
+      <button class="btn btn-primario" id="btn-excel">${icone.baixar}${L("Exportar para Excel", "Export to Excel")}</button></div></div>
+    ${doQuadro.length ? "" : `<div class="vazio-grande" style="margin-bottom:20px"><h2>${L("Seu quadro está vazio", "Your board is empty")}</h2>
+      <p>${L("Salve vagas em Vagas encontradas ou adicione uma vaga que você achou em outro lugar.", "Save jobs from Jobs found, or add a job you found somewhere else.")}</p><a class="btn btn-primario" href="#vagas">${L("Ver vagas encontradas", "See jobs found")}</a></div>`}
     <div class="quadro">${STATUS_QUADRO.map((s) => {
       const vs = doQuadro.filter((v) => v.status === s);
-      return `<section class="coluna" data-status="${s}" aria-label="${s}"><h3>${s === "Salva" ? "Salvas" : s === "Candidatada" ? "Candidatadas" : s === "Entrevista" ? "Em entrevista" : s === "Proposta" ? "Proposta" : "Encerradas"}<span>${vs.length}</span></h3>
-        ${vs.map(miniCartao).join("")}</section>`;
+      return `<section class="coluna" data-status="${s}" aria-label="${nomeStatus(s)}"><h3>${nomeStatus(s)}<span>${vs.length}</span></h3>${vs.map(miniCartao).join("")}</section>`;
     }).join("")}</div></div>`;
   $("#btn-excel").onclick = baixarExcel;
   $("#btn-manual").onclick = dialogoManual;
@@ -585,64 +638,65 @@ async function paginaCandidaturas() {
     col.addEventListener("dragleave", () => col.classList.remove("sobre"));
     col.addEventListener("drop", (e) => { e.preventDefault(); col.classList.remove("sobre"); mover(Number(e.dataTransfer.getData("text/plain")), col.dataset.status); });
   });
+  const achar = (el) => S.vagas.find((v) => v.id === Number(el.closest(".mini").dataset.id));
   $$(".mini select").forEach((s) => (s.onchange = () => mover(Number(s.closest(".mini").dataset.id), s.value)));
-  $$(".mini [data-notas]").forEach((b) => (b.onclick = () => dialogoNotas(S.vagas.find((v) => v.id === Number(b.closest(".mini").dataset.id)))));
-  $$(".mini [data-carta-mini]").forEach((b) => (b.onclick = () => abrirCarta(S.vagas.find((v) => v.id === Number(b.closest(".mini").dataset.id)))));
+  $$(".mini [data-notas]").forEach((b) => (b.onclick = () => dialogoNotas(achar(b))));
+  $$(".mini [data-carta-mini]").forEach((b) => (b.onclick = () => abrirCarta(achar(b))));
 }
 
 function miniCartao(v) {
   const url = urlSegura(v.url);
   return `<div class="mini" draggable="true" data-id="${v.id}">
-    <div class="mini-topo"><b>${esc(v.titulo)}</b><span class="n" title="Índice de match">${v.indice}%</span></div>
+    <div class="mini-topo"><b>${esc(v.titulo)}</b><span class="n" title="${L("Índice de match", "Match index")}">${v.indice}%</span></div>
     <div class="e">${esc(v.empresa)}, ${esc(v.fonte)}</div>
-    ${v.observacoes ? `<div style="font-size:12.5px;color:var(--tinta-2)">${esc(v.observacoes.slice(0, 90))}${v.observacoes.length > 90 ? "..." : ""}</div>` : ""}
-    <select aria-label="Mudar etapa">${STATUS_QUADRO.map((s) => `<option ${s === v.status ? "selected" : ""}>${s}</option>`).join("")}<option value="Descartada">Remover do quadro</option></select>
-    <div class="links">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Anúncio</a>` : ""}<button data-carta-mini>Mensagem</button><button data-notas>Notas</button></div></div>`;
+    ${v.observacoes ? `<div style="font-size:12.5px;color:var(--texto-2)">${esc(v.observacoes.slice(0, 90))}${v.observacoes.length > 90 ? "..." : ""}</div>` : ""}
+    <select aria-label="${L("Mudar etapa", "Change stage")}">${STATUS_QUADRO.map((s) => `<option value="${s}" ${s === v.status ? "selected" : ""}>${nomeStatus(s)}</option>`).join("")}<option value="Descartada">${nomeStatus("Descartada")}</option></select>
+    <div class="links">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${L("Anúncio", "Ad")}</a>` : ""}<button data-carta-mini>${L("Mensagem", "Message")}</button><button data-notas>${L("Notas", "Notes")}</button></div></div>`;
 }
 
 async function mover(id, status) {
-  try { await api(`/api/vagas/${id}`, { metodo: "PATCH", corpo: { status } }); await paginaCandidaturas(); }
+  try { await api(`/api/vagas/${id}`, { metodo: "PATCH", corpo: { status } }); await paginaCandidaturas(); finalizarPagina(); }
   catch (e) { toast(e.message, true); }
 }
 
 function dialogoNotas(v) {
-  abrirDialogo(`<div class="dlg-in"><h2>Notas da candidatura</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}</p>
-    <textarea class="entrada" id="notas-txt" placeholder="Ex.: falei com a recrutadora em 12/01; teste técnico até sexta">${esc(v.observacoes || "")}</textarea>
-    <div class="dlg-acoes"><button class="btn btn-fantasma" data-fechar>Cancelar</button><button class="btn btn-primario" id="salvar-notas">Salvar notas</button></div></div>`);
+  abrirDialogo(`<div class="dlg-in"><h2>${L("Notas da candidatura", "Application notes")}</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}</p>
+    <textarea class="entrada" id="notas-txt" placeholder="${L("Ex.: falei com a recrutadora em 12/01; teste técnico até sexta", "E.g. spoke with the recruiter on Jan 12; technical test due Friday")}">${esc(v.observacoes || "")}</textarea>
+    <div class="dlg-acoes"><button class="btn btn-fantasma" data-fechar>${L("Cancelar", "Cancel")}</button><button class="btn btn-primario" id="salvar-notas">${L("Salvar notas", "Save notes")}</button></div></div>`);
   $("#salvar-notas").onclick = async () => {
-    try { await api(`/api/vagas/${v.id}`, { metodo: "PATCH", corpo: { observacoes: $("#notas-txt").value } }); $("#dlg").close(); toast("Notas salvas."); paginaCandidaturas(); }
+    try { await api(`/api/vagas/${v.id}`, { metodo: "PATCH", corpo: { observacoes: $("#notas-txt").value } }); $("#dlg").close(); toast(L("Notas salvas.", "Notes saved.")); await paginaCandidaturas(); finalizarPagina(); }
     catch (e) { toast(e.message, true); }
   };
 }
 
 function dialogoManual() {
-  abrirDialogo(`<form class="dlg-in" id="form-manual"><h2>Adicionar vaga de outro site</h2>
-    <p class="apoio">Achou uma vaga fora da busca? Cole o anúncio: a IA analisa do mesmo jeito.</p>
-    <label class="campo">Cargo<input class="entrada" name="titulo" required></label>
-    <label class="campo">Empresa<input class="entrada" name="empresa" required></label>
-    <label class="campo">Link do anúncio<input class="entrada" name="url" type="url" placeholder="https://"></label>
-    <label class="campo">Modelo<select class="entrada" name="modelo"><option value="">Não sei</option><option value="remoto">Remoto</option><option value="hibrido">Híbrido</option><option value="presencial">Presencial</option></select></label>
-    <label class="campo">Texto do anúncio<textarea class="entrada" name="descricao" required minlength="40" style="min-height:160px"></textarea></label>
-    <div class="dlg-acoes"><button type="button" class="btn btn-fantasma" data-fechar>Cancelar</button><button class="btn btn-primario" type="submit">Analisar e adicionar</button></div></form>`);
+  abrirDialogo(`<form class="dlg-in" id="form-manual"><h2>${L("Adicionar vaga de outro site", "Add a job from another site")}</h2>
+    <p class="apoio">${L("Achou uma vaga fora da busca? Cole o anúncio: a IA analisa do mesmo jeito.", "Found a job outside the search? Paste the ad and the AI analyses it the same way.")}</p>
+    <label class="campo"><span>${L("Cargo", "Job title")}</span><input class="entrada" name="titulo" required></label>
+    <label class="campo"><span>${L("Empresa", "Company")}</span><input class="entrada" name="empresa" required></label>
+    <label class="campo"><span>${L("Link do anúncio", "Ad link")}</span><input class="entrada" name="url" type="url" placeholder="https://"></label>
+    <label class="campo"><span>${L("Modelo", "Work model")}</span><select class="entrada" name="modelo"><option value="">${L("Não sei", "Not sure")}</option>${Object.keys(MODELOS).map((k) => `<option value="${k}">${nomeModelo(k)}</option>`).join("")}</select></label>
+    <label class="campo"><span>${L("Texto do anúncio", "Job ad text")}</span><textarea class="entrada" name="descricao" required minlength="40" style="min-height:160px"></textarea></label>
+    <div class="dlg-acoes"><button type="button" class="btn btn-fantasma" data-fechar>${L("Cancelar", "Cancel")}</button><button class="btn btn-primario" type="submit">${L("Analisar e adicionar", "Analyse and add")}</button></div></form>`);
   $("#form-manual").onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target, b = $("button[type=submit]", f);
-    if (f.descricao.value.trim().length < 40) return toast("Cole o texto do anúncio (pelo menos algumas linhas).", true);
-    b.disabled = true; b.textContent = "Analisando...";
+    if (f.descricao.value.trim().length < 40) return toast(L("Cole o texto do anúncio (pelo menos algumas linhas).", "Paste the ad text (at least a few lines)."), true);
+    b.disabled = true; b.textContent = L("Analisando...", "Analysing...");
     try {
       await api("/api/vagas/manual", { metodo: "POST", corpo: { titulo: f.titulo.value, empresa: f.empresa.value, url: f.url.value, modelo: f.modelo.value, descricao: f.descricao.value } });
-      $("#dlg").close(); await carregarMe(); toast("Vaga analisada e adicionada às salvas."); paginaCandidaturas();
-    } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = "Analisar e adicionar"; }
+      $("#dlg").close(); await carregarMe(); toast(L("Vaga analisada e adicionada às salvas.", "Job analysed and added to saved.")); await paginaCandidaturas(); finalizarPagina();
+    } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = L("Analisar e adicionar", "Analyse and add"); }
   };
 }
 
 async function baixarExcel() {
   try {
-    const r = await api("/api/vagas/exportar.xlsx", { bruto: true });
+    const r = await api(`/api/vagas/exportar.xlsx?lingua=${EN() ? "en" : "pt"}`, { bruto: true });
     const blob = await r.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `job-hunter-vagas-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.download = `job-hunter-${L("vagas", "jobs")}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   } catch (e) { toast(e.message, true); }
@@ -652,34 +706,39 @@ async function baixarExcel() {
 async function paginaPainel() {
   const c = $("#conteudo");
   const d = await api("/api/painel");
-  const barras = (obj) => {
-    const max = Math.max(1, ...Object.values(obj));
-    return `<div class="barras">${Object.entries(obj).map(([k, n]) => `<div><span>${esc(k)}</span><span class="t"><i style="width:${(100 * n) / max}%"></i></span><b>${n}</b></div>`).join("")}</div>`;
+  const barras = (pares) => {
+    const max = Math.max(1, ...pares.map((p) => p[1]));
+    return `<div class="barras">${pares.map(([k, n]) => `<div><span>${esc(k)}</span><span class="t"><i style="width:${(100 * n) / max}%"></i></span><b>${n}</b></div>`).join("")}</div>`;
   };
-  const funil = Object.fromEntries(["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"].map((s) => [s, d.por_status[s] || 0]));
+  const funil = STATUS_QUADRO.map((s) => [nomeStatus(s), d.por_status[s] || 0]);
+  const faixas = [[L("80 a 100", "80 to 100"), d.faixas["80 a 100"]], [L("65 a 79", "65 to 79"), d.faixas["65 a 79"]], [L("50 a 64", "50 to 64"), d.faixas["50 a 64"]], [L("abaixo de 50", "below 50"), d.faixas["abaixo de 50"]]];
+  const kpi = (n, rot, inv = false) => `<div class="kpi ${inv ? "inv" : ""}"><span class="rotulo">${rot}</span><div class="num">${n}</div></div>`;
   c.innerHTML = `${topoMovel()}<div class="pagina">
-    <div class="cabeca"><div><h1>Painel</h1><p>Como está a sua busca de emprego até aqui.</p></div>
-      <div class="acoes"><button class="btn btn-claro" id="btn-excel2">${icone.baixar}Exportar para Excel</button></div></div>
+    <div class="cabeca"><div><h1 class="vazado">${L("Painel", "Dashboard")}</h1><p>${L("Como está a sua busca de emprego até aqui.", "How your job search is going so far.")}</p></div>
+      <div class="acoes"><button class="btn btn-sec" id="btn-excel2">${icone.baixar}${L("Exportar para Excel", "Export to Excel")}</button></div></div>
     <div class="numeros">
-      <div class="numero-k"><b>${d.encontradas}</b><span>vagas encontradas</span></div>
-      <div class="numero-k"><b>${d.candidaturas}</b><span>candidaturas enviadas</span></div>
-      <div class="numero-k"><b>${d.entrevistas}</b><span>em entrevista ou proposta</span></div>
-      <div class="numero-k"><b>${d.taxa_resposta}%</b><span>taxa de resposta</span></div>
-      <div class="numero-k"><b>${d.indice_medio}%</b><span>match médio</span></div>
-      <div class="numero-k"><b>${d.salvas}</b><span>salvas para candidatar</span></div>
+      ${kpi(d.encontradas, L("Vagas encontradas", "Jobs found"), true)}
+      ${kpi(d.candidaturas, L("Candidaturas enviadas", "Applications sent"))}
+      ${kpi(d.entrevistas, L("Entrevistas ou propostas", "Interviews or offers"))}
+      ${kpi(d.taxa_resposta + "%", L("Taxa de resposta", "Response rate"))}
+      ${kpi(d.indice_medio + "%", L("Match médio", "Average match"))}
+      ${kpi(d.salvas, L("Salvas para candidatar", "Saved to apply"))}
     </div>
     <div class="graficos">
-      <div class="painel-branco"><h2 style="font-size:16px">Etapas das candidaturas</h2>${barras(funil)}</div>
-      <div class="painel-branco"><h2 style="font-size:16px">Vagas por match</h2>${barras(d.faixas)}</div>
-      <div class="painel-branco"><h2 style="font-size:16px">De onde vieram as vagas</h2>${Object.keys(d.por_fonte).length ? barras(d.por_fonte) : '<p class="apoio" style="margin-top:12px">Faça uma busca para ver as fontes.</p>'}</div>
-      <div class="painel-branco"><h2 style="font-size:16px">Melhores para candidatar agora</h2><div class="top-lista">${d.top.length ? d.top.map((v) =>
-        `<a href="#vagas"><span class="n">${v.indice}%</span><span><b>${esc(v.titulo)}</b><small>${esc(v.empresa)}, ${esc(v.fonte)}</small></span></a>`).join("") : '<p class="apoio">Nenhuma vaga nova ou salva no momento.</p>'}</div></div>
+      <div class="card"><h2>${L("Etapas das candidaturas", "Application stages")}</h2>${barras(funil)}</div>
+      <div class="card"><h2>${L("Vagas por match", "Jobs by match")}</h2>${barras(faixas)}</div>
+      <div class="card"><h2>${L("De onde vieram as vagas", "Where the jobs came from")}</h2>${Object.keys(d.por_fonte).length ? barras(Object.entries(d.por_fonte)) : `<p class="apoio" style="margin-top:12px">${L("Faça uma busca para ver as fontes.", "Run a search to see the sources.")}</p>`}</div>
+      <div class="card"><h2>${L("Melhores para candidatar agora", "Best to apply for now")}</h2><div class="top-lista">${d.top.length ? d.top.map((v) =>
+        `<a href="#vagas"><span class="n">${v.indice}%</span><span><b>${esc(v.titulo)}</b><small>${esc(v.empresa)}, ${esc(v.fonte)}</small></span></a>`).join("") : `<p class="apoio">${L("Nenhuma vaga nova ou salva no momento.", "No new or saved jobs right now.")}</p>`}</div></div>
     </div></div>`;
   $("#btn-excel2").onclick = baixarExcel;
 }
 
 /* ---------------- arranque */
 (async function () {
+  JH.aplicarTextos();
+  JH.aplicarTema();
   if (S.token) await iniciarApp();
   else mostrarAuth(location.hash === "#entrar" ? "entrar" : "cadastro");
+  finalizarPagina();
 })();

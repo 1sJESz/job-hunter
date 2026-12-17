@@ -17,6 +17,10 @@
 
 ![Jobs found](docs/img/app_vagas.png)
 
+**Dark and light mode, in Portuguese and English.** The site follows the device theme and language and remembers your choice; in English, the AI also writes the profile, analyses and messages in English.
+
+![Light mode in English](docs/img/app_claro_en.png)
+
 ## Sources
 
 Gupy and LinkedIn public pages (Brazil), Remotive and Jobicy (remote, filtered to roles open to Brazil), plus Adzuna and Jooble with free keys. Results are merged, de-duplicated, filtered by work model and city, and only the best go to the AI.

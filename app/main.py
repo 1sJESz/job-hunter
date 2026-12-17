@@ -15,11 +15,12 @@ import hashlib
 import io
 import json
 import secrets
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -36,6 +37,19 @@ FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 app = FastAPI(title="Job Hunter", version="2.0.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
+
+# idioma da resposta (pt ou en), enviado pelo site no cabeçalho X-Lang
+LINGUA: ContextVar[str] = ContextVar("lingua", default="pt")
+
+
+@app.middleware("http")
+async def definir_lingua(request: Request, call_next):
+    LINGUA.set("en" if request.headers.get("x-lang", "").lower().startswith("en") else "pt")
+    return await call_next(request)
+
+
+def M(pt: str, en: str) -> str:
+    return en if LINGUA.get() == "en" else pt
 
 
 def agora() -> str:
@@ -111,11 +125,11 @@ class VagaPatch(BaseModel):
 def usuario_atual(authorization: str = Header(default="")):
     token = authorization.removeprefix("Bearer ").strip()
     if not token:
-        raise HTTPException(401, "Faça login")
+        raise HTTPException(401, M("Faça login", "Please sign in"))
     with conexao() as con:
         u = con.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?", (token,)).fetchone()
     if not u:
-        raise HTTPException(401, "Sua sessão expirou. Entre de novo.")
+        raise HTTPException(401, M("Sua sessão expirou. Entre de novo.", "Your session expired. Please sign in again."))
     return u
 
 
@@ -129,11 +143,11 @@ def criar_sessao(con, user_id: int) -> str:
 def cadastro(dados: Cadastro):
     email = dados.email.strip().lower()
     if "@" not in email:
-        raise HTTPException(422, "Informe um e-mail válido")
+        raise HTTPException(422, M("Informe um e-mail válido", "Enter a valid email"))
     sal = secrets.token_hex(16)
     with conexao() as con:
         if con.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
-            raise HTTPException(409, "Este e-mail já tem conta. Entre com sua senha.")
+            raise HTTPException(409, M("Este e-mail já tem conta. Entre com sua senha.", "This email already has an account. Sign in with your password."))
         cur = con.execute("INSERT INTO users (email, nome, senha_hash, sal, criado_em) VALUES (?, ?, ?, ?, ?)",
                           (email, dados.nome.strip(), hash_senha(dados.senha, sal), sal, agora()))
         uid = cur.lastrowid
@@ -147,7 +161,7 @@ def login(dados: Login):
     with conexao() as con:
         u = con.execute("SELECT * FROM users WHERE email = ?", (dados.email.strip().lower(),)).fetchone()
         if not u or not secrets.compare_digest(u["senha_hash"], hash_senha(dados.senha, u["sal"])):
-            raise HTTPException(401, "E-mail ou senha incorretos")
+            raise HTTPException(401, M("E-mail ou senha incorretos", "Wrong email or password"))
         token = criar_sessao(con, u["id"])
     return {"token": token, "nome": u["nome"], "email": u["email"]}
 
@@ -201,15 +215,15 @@ def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
         try:
             texto = extrair_texto_pdf(c.pdf_base64)
         except Exception:
-            raise HTTPException(422, "Não consegui ler esse PDF. Tente outro arquivo ou cole o texto do currículo.")
+            raise HTTPException(422, M("Não consegui ler esse PDF. Tente outro arquivo.", "Could not read this PDF. Try another file."))
     if len(texto) < 200:
-        raise HTTPException(422, "Não encontrei texto suficiente no currículo. Se o PDF for uma imagem escaneada, cole o texto.")
+        raise HTTPException(422, M("Não encontrei texto suficiente no currículo. Se o PDF for uma imagem escaneada, envie uma versão com texto.", "Not enough text found in the résumé. If the PDF is a scanned image, upload a text-based version."))
     with conexao() as con:
         atual = B.ler_perfil(con, u["id"])
         usar_ia = B.ia_restante(con, u["id"]) > 0
         if usar_ia:
             B.registrar_uso(con, u["id"])
-    novo = extrair_perfil(texto, usar_ia=usar_ia)
+    novo = extrair_perfil(texto, usar_ia=usar_ia, lingua=LINGUA.get())
     motor = novo.pop("motor")
     # preferências que a pessoa já definiu continuam valendo
     for k in ("modelos", "cidades", "aceita_internacional", "pretensao_minima", "fontes"):
@@ -233,13 +247,17 @@ def listar_fontes():
 
 # ---------------------------------------------------------------- busca
 
+class BuscaIn(BaseModel):
+    lingua: str = "pt"
+
+
 @app.post("/api/buscas")
-def nova_busca(u=Depends(usuario_atual)):
+def nova_busca(b: Optional[BuscaIn] = None, u=Depends(usuario_atual)):
     with conexao() as con:
         p = B.ler_perfil(con, u["id"])
     if not p.get("curriculo_texto"):
-        raise HTTPException(422, "Envie seu currículo primeiro: é com ele que a busca encontra as vagas certas.")
-    return {"id": B.iniciar(u["id"])}
+        raise HTTPException(422, M("Envie seu currículo primeiro: é com ele que a busca encontra as vagas certas.", "Upload your résumé first: the search uses it to find the right jobs."))
+    return {"id": B.iniciar(u["id"], "en" if (b and b.lingua == "en") else LINGUA.get())}
 
 
 def busca_publica(row) -> dict:
@@ -259,7 +277,7 @@ def ver_busca(bid: int, u=Depends(usuario_atual)):
     with conexao() as con:
         row = con.execute("SELECT * FROM buscas WHERE id = ? AND user_id = ?", (bid, u["id"])).fetchone()
     if not row:
-        raise HTTPException(404, "Busca não encontrada")
+        raise HTTPException(404, M("Busca não encontrada", "Search not found"))
     return busca_publica(row)
 
 
@@ -269,13 +287,13 @@ def serializar(row, perfil: dict) -> dict:
     v = json.loads(row["dados"])
     v.pop("busca_id", None)
     return {"id": row["id"], "status": row["status"], "criado_em": row["criado_em"], "atualizado_em": row["atualizado_em"],
-            **v, **B.pontuar(v, perfil)}
+            **v, **B.pontuar(v, perfil, LINGUA.get())}
 
 
 def buscar_vaga(con, uid: int, vid: int):
     row = con.execute("SELECT * FROM vagas WHERE id = ? AND user_id = ?", (vid, uid)).fetchone()
     if not row:
-        raise HTTPException(404, "Vaga não encontrada")
+        raise HTTPException(404, M("Vaga não encontrada", "Job not found"))
     return row
 
 
@@ -298,7 +316,7 @@ def listar_vagas(status: Optional[str] = None, u=Depends(usuario_atual)):
 @app.patch("/api/vagas/{vid}")
 def editar_vaga(vid: int, d: VagaPatch, u=Depends(usuario_atual)):
     if d.status is not None and d.status not in STATUS:
-        raise HTTPException(422, f"Status inválido. Use: {', '.join(STATUS)}")
+        raise HTTPException(422, M("Status inválido", "Invalid status") + f": {', '.join(STATUS)}")
     with conexao() as con:
         row = buscar_vaga(con, u["id"], vid)
         dados = json.loads(row["dados"])
@@ -324,7 +342,7 @@ def _analisar_uma(con, uid: int, perfil: dict, v: dict) -> dict:
     usar = B.ia_restante(con, uid) > 0
     if usar:
         B.registrar_uso(con, uid)
-    return analisar_lote(perfil, [v], usar_ia=usar)[0]
+    return analisar_lote(perfil, [v], usar_ia=usar, lingua=LINGUA.get())[0]
 
 
 @app.post("/api/vagas/{vid}/analisar")
@@ -334,7 +352,7 @@ def reanalisar(vid: int, u=Depends(usuario_atual)):
         perfil = B.ler_perfil(con, u["id"])
         v = json.loads(row["dados"])
         if B.ia_restante(con, u["id"]) <= 0:
-            raise HTTPException(429, "Você usou todas as análises com IA de hoje. Amanhã o limite renova.")
+            raise HTTPException(429, M("Você usou todas as análises com IA de hoje. Amanhã o limite renova.", "You used all of today's AI analyses. The limit resets tomorrow."))
         v["analise"] = _analisar_uma(con, u["id"], perfil, v)
         con.execute("UPDATE vagas SET dados = ?, atualizado_em = ? WHERE id = ?", (json.dumps(v, ensure_ascii=False), agora(), vid))
         return serializar(buscar_vaga(con, u["id"], vid), perfil)
@@ -349,10 +367,10 @@ def adicionar_manual(d: VagaManual, u=Depends(usuario_atual)):
     with conexao() as con:
         perfil = B.ler_perfil(con, u["id"])
         if not perfil.get("curriculo_texto"):
-            raise HTTPException(422, "Envie seu currículo primeiro.")
+            raise HTTPException(422, M("Envie seu currículo primeiro.", "Upload your résumé first."))
         for r in con.execute("SELECT dados FROM vagas WHERE user_id = ?", (u["id"],)):
             if B.chave(json.loads(r["dados"])) == B.chave(v):
-                raise HTTPException(409, "Essa vaga já está na sua lista.")
+                raise HTTPException(409, M("Essa vaga já está na sua lista.", "This job is already on your list."))
         v["analise"] = _analisar_uma(con, u["id"], perfil, v)
         cur = con.execute("INSERT INTO vagas (user_id, dados, status, criado_em, atualizado_em) VALUES (?, ?, 'Salva', ?, ?)",
                           (u["id"], json.dumps(v, ensure_ascii=False), agora(), agora()))
@@ -367,16 +385,22 @@ def carta(vid: int, u=Depends(usuario_atual)):
         usar = B.ia_restante(con, u["id"]) > 0
         if usar:
             B.registrar_uso(con, u["id"])
-    return gerar_carta(perfil, json.loads(row["dados"]), usar_ia=usar)
+    return gerar_carta(perfil, json.loads(row["dados"]), usar_ia=usar, lingua=LINGUA.get())
 
 
 # ---------------------------------------------------------------- exportar para Excel
 
-COLUNAS = [("Encontrada em", 14), ("Status", 13), ("Cargo", 38), ("Empresa", 26), ("Fonte", 11), ("Local", 24),
-           ("Modelo", 11), ("Contrato", 12), ("Salário", 20), ("Match (%)", 10), ("Faixa", 24), ("Chance (1-5)", 11),
-           ("Candidatos", 11), ("Resumo da vaga", 60), ("Encaixe", 50), ("Pontos fortes", 60), ("Pontos fracos", 60),
-           ("Requisitos que faltam", 45), ("Palavras-chave para o currículo", 40), ("Dica", 50), ("Link", 45),
-           ("Análise", 22), ("Candidatada em", 14), ("Observações", 40)]
+COLUNAS = [("Encontrada em", "Found on", 14), ("Status", "Status", 13), ("Cargo", "Job title", 38), ("Empresa", "Company", 26),
+           ("Fonte", "Source", 11), ("Local", "Location", 24), ("Modelo", "Work model", 11), ("Contrato", "Contract", 12),
+           ("Salário", "Salary", 20), ("Match (%)", "Match (%)", 10), ("Faixa", "Fit", 18), ("Chance (1-5)", "Chance (1-5)", 11),
+           ("Candidatos", "Applicants", 11), ("Resumo da vaga", "Job summary", 60), ("Encaixe", "Fit summary", 50),
+           ("Pontos fortes", "Strengths", 60), ("Pontos fracos", "Gaps", 60), ("Requisitos que faltam", "Missing requirements", 45),
+           ("Palavras-chave para o currículo", "Résumé keywords", 40), ("Dica", "Tip", 50), ("Link", "Link", 45),
+           ("Análise", "Analysis", 22), ("Candidatada em", "Applied on", 14), ("Observações", "Notes", 40)]
+STATUS_EN = {"Encontrada": "Found", "Salva": "Saved", "Candidatada": "Applied", "Entrevista": "Interview", "Proposta": "Offer",
+             "Encerrada": "Closed", "Descartada": "Dismissed"}
+FAIXAS_NOME = {"excelente": ("Encaixe excelente", "Excellent fit"), "bom": ("Bom encaixe", "Good fit"),
+               "parcial": ("Encaixe parcial", "Partial fit"), "baixo": ("Encaixe baixo", "Low fit")}
 
 
 def _salario(v: dict) -> str:
@@ -391,17 +415,20 @@ def _salario(v: dict) -> str:
 
 
 @app.get("/api/vagas/exportar.xlsx")
-def exportar(u=Depends(usuario_atual)):
+def exportar(lingua: str = "", u=Depends(usuario_atual)):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
+    if lingua in ("pt", "en"):
+        LINGUA.set(lingua)
+    en = LINGUA.get() == "en"
     vagas = [v for v in todas(u["id"]) if v["status"] != "Descartada"]
     wb = Workbook()
     ws = wb.active
-    ws.title = "Vagas"
-    ws.append([c for c, _ in COLUNAS])
-    for i, (_, larg) in enumerate(COLUNAS, 1):
+    ws.title = "Jobs" if en else "Vagas"
+    ws.append([c[1] if en else c[0] for c in COLUNAS])
+    for i, (_, _, larg) in enumerate(COLUNAS, 1):
         cel = ws.cell(row=1, column=i)
         cel.font = Font(bold=True, color="FFFFFF")
         cel.fill = PatternFill("solid", fgColor="302A24")
@@ -412,9 +439,11 @@ def exportar(u=Depends(usuario_atual)):
     for v in vagas:
         a = v.get("analise") or {}
         faltam = [q["requisito"] for q in a.get("requisitos", []) if q.get("atende") == "nao"]
-        modelo = {"remoto": "Remoto", "hibrido": "Híbrido", "presencial": "Presencial"}.get(v.get("modelo", ""), "Não informado")
-        ws.append([(v.get("encontrada_em") or v["criado_em"])[:10], v["status"], v.get("titulo"), v.get("empresa"), v.get("fonte"),
-                   v.get("local"), modelo, a.get("contrato", ""), _salario(v), v["indice"], v["faixa"], v["chance"],
+        nomes_modelo = {"remoto": ("Remoto", "Remote"), "hibrido": ("Híbrido", "Hybrid"), "presencial": ("Presencial", "On-site")}
+        modelo = nomes_modelo.get(v.get("modelo", ""), ("Não informado", "Not stated"))[en]
+        ws.append([(v.get("encontrada_em") or v["criado_em"])[:10], STATUS_EN.get(v["status"], v["status"]) if en else v["status"],
+                   v.get("titulo"), v.get("empresa"), v.get("fonte"), v.get("local"), modelo, a.get("contrato", ""), _salario(v),
+                   v["indice"], FAIXAS_NOME.get(v["faixa"], ("", ""))[en], v["chance"],
                    v.get("candidatos"), a.get("resumo_vaga", ""), a.get("encaixe", ""), juntar(a.get("pontos_fortes", [])),
                    juntar(a.get("pontos_fracos", [])), juntar(faltam), ", ".join(a.get("palavras_chave_faltando", [])),
                    a.get("dica", ""), v.get("url", ""), a.get("motor", ""), (v.get("candidatada_em") or "")[:10],
@@ -432,7 +461,7 @@ def exportar(u=Depends(usuario_atual)):
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
-    nome = f"job-hunter-vagas-{datetime.now().strftime('%Y-%m-%d')}.xlsx"
+    nome = f"job-hunter-{'jobs' if en else 'vagas'}-{datetime.now().strftime('%Y-%m-%d')}.xlsx"
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 

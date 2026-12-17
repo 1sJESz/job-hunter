@@ -178,7 +178,7 @@ def ia_json(prompt: str) -> tuple[dict, str]:
 
 # ---------------------------------------------------------------- 1. perfil a partir do currículo
 
-PROMPT_PERFIL = """Você é especialista em recrutamento. Leia o CURRÍCULO e responda só com um objeto JSON válido, em português do Brasil.
+PROMPT_PERFIL = """Você é especialista em recrutamento. Leia o CURRÍCULO e responda só com um objeto JSON válido. Escreva os textos em {IDIOMA}.
 
 Regras: use apenas o que está no currículo; nunca invente. Se algo não aparece, deixe vazio.
 - cargos_alvo: de 4 a 6 termos curtos de busca de vaga (como a pessoa digitaria num site de empregos), coerentes com a experiência; inclua 1 ou 2 em inglês se o currículo mostrar inglês.
@@ -199,7 +199,7 @@ CURRÍCULO:
 NIVEIS = ["Estágio", "Júnior", "Pleno", "Sênior", "Especialista", "Gestão"]
 
 
-def perfil_heuristico(cv: str) -> dict:
+def perfil_heuristico(cv: str, lingua: str = "pt") -> dict:
     linhas = [l.strip() for l in cv.splitlines() if l.strip()]
     nome = linhas[0][:80] if linhas else ""
     titulo = next((l for l in linhas[1:6] if 6 < len(l) < 80 and not re.search(r"@|\d{4,}|http", l)), "")
@@ -228,8 +228,10 @@ def perfil_heuristico(cv: str) -> dict:
             cargos = [m.group(1) + x for x in partes]
     return {
         "nome": nome, "titulo": titulo, "senioridade": senior, "anos_experiencia": exp,
-        "resumo": "Profissional" + (f" com cerca de {exp} anos de experiência" if exp else "") + " que comprova "
-                  + (", ".join(achados[:6]) or "as competências listadas no currículo") + ".",
+        "resumo": (("Profissional" + (f" com cerca de {exp} anos de experiência" if exp else "") + " que comprova "
+                    + (", ".join(achados[:6]) or "as competências listadas no currículo") + ".") if lingua != "en" else
+                   ("Professional" + (f" with about {exp} years of experience" if exp else "") + " with proven "
+                    + (", ".join(achados[:6]) or "skills listed in the résumé") + ".")),
         "competencias": [t for t in achados if t not in FERRAMENTAS and t not in {"Inglês", "Espanhol"}][:15],
         "ferramentas": [t for t in achados if t in FERRAMENTAS][:15],
         "idiomas": idiomas, "formacao": [], "cargos_alvo": cargos[:4],
@@ -257,18 +259,21 @@ def limpar_perfil(p: dict) -> dict:
     }
 
 
-def extrair_perfil(cv: str, usar_ia: bool = True) -> dict:
+IDIOMAS = {"pt": "português do Brasil", "en": "inglês (English)"}
+
+
+def extrair_perfil(cv: str, usar_ia: bool = True, lingua: str = "pt") -> dict:
     if usar_ia and ia_disponivel():
         try:
-            dados, motor = ia_json(PROMPT_PERFIL.replace("{cv}", cv[:20000]))
+            dados, motor = ia_json(PROMPT_PERFIL.replace("{cv}", cv[:20000]).replace("{IDIOMA}", IDIOMAS.get(lingua, IDIOMAS["pt"])))
             p = limpar_perfil(dados)
             p["motor"] = motor
             return p
         except Exception as erro:
-            p = limpar_perfil(perfil_heuristico(cv))
+            p = limpar_perfil(perfil_heuristico(cv, lingua))
             p["motor"] = f"análise local (a IA falhou: {type(erro).__name__})"
             return p
-    p = limpar_perfil(perfil_heuristico(cv))
+    p = limpar_perfil(perfil_heuristico(cv, lingua))
     p["motor"] = "análise local"
     return p
 
@@ -276,7 +281,7 @@ def extrair_perfil(cv: str, usar_ia: bool = True) -> dict:
 # ---------------------------------------------------------------- 2. vagas x perfil
 
 PROMPT_LOTE = """Você é uma recrutadora técnica experiente. Para cada VAGA, compare com o PERFIL e o CURRÍCULO da pessoa.
-Responda só com um objeto JSON válido, em português do Brasil, mesmo que a vaga esteja em inglês.
+Responda só com um objeto JSON válido. Escreva todos os textos em {IDIOMA}, qualquer que seja o idioma da vaga.
 
 Regras:
 - Use apenas fatos do currículo. O que não aparece conta como não comprovado. Nunca invente experiência.
@@ -338,7 +343,8 @@ def contrato_do_texto(texto: str) -> str:
     return "Não informado"
 
 
-def analisar_heuristica(perfil: dict, vaga: dict) -> dict:
+def analisar_heuristica(perfil: dict, vaga: dict, lingua: str = "pt") -> dict:
+    en = lingua == "en"
     cv = perfil.get("curriculo_texto", "")
     texto_vaga = f"{vaga.get('titulo', '')}\n{vaga.get('descricao', '')}"
     cvn = normalizar(cv + " " + " ".join(perfil.get("competencias", []) + perfil.get("ferramentas", [])))
@@ -366,24 +372,27 @@ def analisar_heuristica(perfil: dict, vaga: dict) -> dict:
     idioma_ok = (not pede_ingles or "Inglês" in tem) and (not pede_esp or "Espanhol" in tem)
     smin, smax = _salario_do_texto(vaga.get("descricao", "") + " " + vaga.get("salario_texto", ""))
     frases = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", vaga.get("descricao", "")).strip())
-    resumo_vaga = " ".join(frases[:2])[:320] or "A descrição desta vaga é curta; abra o anúncio para ver os detalhes."
+    resumo_vaga = " ".join(frases[:2])[:320] or ("This job description is short; open the ad for details." if en else
+                                                 "A descrição desta vaga é curta; abra o anúncio para ver os detalhes.")
     return {
         "motor": "análise rápida (palavras-chave)",
         "resumo_vaga": resumo_vaga,
-        "encaixe": f"A vaga cita {len(pedidos)} competências que reconheço; seu perfil comprova {len(atende)}.",
+        "encaixe": (f"The job mentions {len(pedidos)} skills I recognise; your profile proves {len(atende)}." if en else
+                    f"A vaga cita {len(pedidos)} competências que reconheço; seu perfil comprova {len(atende)}."),
         "notas": {"cargo": round(6 + 24 * (0.55 * cargo_ratio + 0.45 * dominio)),
                   "ferramentas": round(20 * len(ferr_ok) / len(ferr_ped)) if ferr_ped else 12,
                   "senioridade": max(2, 10 - 4 * dif),
                   "idioma": (10 if idioma_ok else 3) if (pede_ingles or pede_esp) else 10},
         "requisitos": [{"requisito": t, "atende": "sim" if t in atende else "nao",
-                        "evidencia": "aparece no seu perfil" if t in atende else "não aparece no currículo"} for t in pedidos][:12],
-        "pontos_fortes": [f"Você comprova {t}, que a vaga pede." for t in atende[:3]],
-        "pontos_fracos": [f"A vaga pede {t} e seu currículo não mostra." for t in faltam[:3]],
-        "penalidades": [[f"Falta {t}", -4] for t in faltam[:3]],
+                        "evidencia": (("shown in your profile" if en else "aparece no seu perfil") if t in atende else
+                                      ("not in the résumé" if en else "não aparece no currículo"))} for t in pedidos][:12],
+        "pontos_fortes": [(f"You prove {t}, which the job asks for." if en else f"Você comprova {t}, que a vaga pede.") for t in atende[:3]],
+        "pontos_fracos": [(f"The job asks for {t} and your résumé does not show it." if en else f"A vaga pede {t} e seu currículo não mostra.") for t in faltam[:3]],
+        "penalidades": [[(f"Missing {t}" if en else f"Falta {t}"), -4] for t in faltam[:3]],
         "combinacao_rara": sum(1 for r in perfil.get("combinacao_rara", []) if normalizar(r) in van),
         "palavras_chave_faltando": faltam[:8],
-        "dica": (f"Abra a candidatura com um resultado ligado a {atende[0]}." if atende else
-                 "Destaque a experiência mais próxima das atividades descritas no anúncio."),
+        "dica": ((f"Open your application with a result tied to {atende[0]}." if en else f"Abra a candidatura com um resultado ligado a {atende[0]}.") if atende else
+                 ("Highlight the experience closest to the duties in the ad." if en else "Destaque a experiência mais próxima das atividades descritas no anúncio.")),
         "nivel": nivel_vaga, "contrato": contrato_do_texto(texto_vaga),
         "salario_min": smin, "salario_max": smax, "salario_estimado": False,
         "generica_entrada": bool(re.search(r"telemarketing|operador de atendimento|operador de caixa|repositor", van)),
@@ -432,15 +441,16 @@ def limpar(r: dict) -> dict:
     return r
 
 
-def analisar_lote(perfil: dict, vagas: list[dict], usar_ia: bool = True) -> list[dict]:
+def analisar_lote(perfil: dict, vagas: list[dict], usar_ia: bool = True, lingua: str = "pt") -> list[dict]:
     """Analisa uma lista de vagas (até 5 por chamada de IA). Devolve na mesma ordem."""
     if not (usar_ia and ia_disponivel()):
-        return [limpar(analisar_heuristica(perfil, v)) for v in vagas]
+        return [limpar(analisar_heuristica(perfil, v, lingua)) for v in vagas]
     blocos = "\n\n".join(f"### id=v{i + 1} | {v.get('titulo', '')} | {v.get('empresa', '')} | {v.get('local', '')}\n"
                          f"{(v.get('descricao') or '')[:2600]}" for i, v in enumerate(vagas))
     prompt = (PROMPT_LOTE.replace("{perfil}", _resumo_perfil(perfil))
               .replace("{rara}", ", ".join(perfil.get("combinacao_rara", [])) or "não informada")
-              .replace("{cv}", perfil.get("curriculo_texto", "")[:9000]).replace("{vagas}", blocos))
+              .replace("{cv}", perfil.get("curriculo_texto", "")[:9000]).replace("{vagas}", blocos)
+              .replace("{IDIOMA}", IDIOMAS.get(lingua, IDIOMAS["pt"])))
     try:
         dados, motor = ia_json(prompt)
         por_id = {str(x.get("id")): x for x in dados.get("vagas", []) if isinstance(x, dict)}
@@ -454,7 +464,7 @@ def analisar_lote(perfil: dict, vagas: list[dict], usar_ia: bool = True) -> list
             a["motor"] = motor
             saida.append(limpar(a))
         else:
-            h = analisar_heuristica(perfil, v)
+            h = analisar_heuristica(perfil, v, lingua)
             if falhou:
                 h["motor"] = f"análise rápida (a IA falhou: {falhou})"
             saida.append(limpar(h))
@@ -463,7 +473,7 @@ def analisar_lote(perfil: dict, vagas: list[dict], usar_ia: bool = True) -> list
 
 # ---------------------------------------------------------------- 3. mensagem de candidatura
 
-PROMPT_CARTA = """Escreva a mensagem de candidatura desta pessoa para a VAGA, em português do Brasil (ou em inglês, se a vaga estiver em inglês).
+PROMPT_CARTA = """Escreva a mensagem de candidatura desta pessoa para a VAGA, no idioma em que a vaga está escrita.
 Regras: até 170 palavras; tom profissional e direto; use só fatos do CURRÍCULO, de preferência com números; ligue 2 ou 3 experiências dela ao que a vaga pede; nada de clichês; termine com o nome dela.
 Responda só com JSON: {"assunto": "", "mensagem": ""}
 
@@ -476,7 +486,7 @@ VAGA ({titulo} | {empresa}):
 """
 
 
-def gerar_carta(perfil: dict, vaga: dict, usar_ia: bool = True) -> dict:
+def gerar_carta(perfil: dict, vaga: dict, usar_ia: bool = True, lingua: str = "pt") -> dict:
     motor = "modelo pronto"
     if usar_ia and ia_disponivel():
         try:
@@ -486,19 +496,30 @@ def gerar_carta(perfil: dict, vaga: dict, usar_ia: bool = True) -> dict:
                       .replace("{vaga}", (vaga.get("descricao") or "")[:5000]))
             dados, motor = ia_json(prompt)
             if dados.get("mensagem"):
-                return {"assunto": str(dados.get("assunto", ""))[:200], "mensagem": str(dados["mensagem"])[:3000], "motor": motor}
+                return {"assunto": str(dados.get("assunto", ""))[:200], "mensagem": str(dados["mensagem"])[:3000], "motor": motor, "ia": True}
         except Exception as erro:
             motor = f"modelo pronto (a IA falhou: {type(erro).__name__})"
     a = vaga.get("analise") or {}
-    fortes = [s.replace("Você comprova ", "").replace(", que a vaga pede.", "") for s in a.get("pontos_fortes", [])[:3]]
+    limpo = lambda s: re.sub(r"^(Você comprova|You prove) |(, que a vaga pede| which the job asks for)\.?$|,$", "", s)
+    fortes = [limpo(s) for s in a.get("pontos_fortes", [])[:3]]
     destaque = (perfil.get("destaques") or [""])[0]
     nome = perfil.get("nome") or ""
-    partes = [f"Olá, equipe de recrutamento da {vaga.get('empresa', '')}.",
-              f"Tenho interesse na vaga de {vaga.get('titulo', '')}. Sou {perfil.get('titulo') or 'profissional da área'}"
-              + (f", com {perfil['anos_experiencia']} anos de experiência" if perfil.get("anos_experiencia") else "")
-              + (f", e trago experiência em {', '.join(fortes)}" if fortes else "") + "."]
-    if destaque:
-        partes.append(f"Um resultado recente: {destaque}")
-    partes += ["Envio meu currículo em anexo e fico à disposição para conversar.", nome]
-    return {"assunto": f"Candidatura: {vaga.get('titulo', '')}" + (f" – {nome}" if nome else ""),
-            "mensagem": "\n\n".join(p for p in partes if p), "motor": motor}
+    emp, tit, cargo = vaga.get("empresa", ""), vaga.get("titulo", ""), perfil.get("titulo")
+    anos = perfil.get("anos_experiencia")
+    if lingua == "en":
+        partes = [f"Hello {emp} hiring team,",
+                  f"I am interested in the {tit} position. I am a {cargo or 'professional in the field'}"
+                  + (f" with {anos} years of experience" if anos else "") + (f", bringing experience in {', '.join(fortes)}" if fortes else "") + "."]
+        if destaque:
+            partes.append(f"A recent result: {destaque}")
+        partes += ["My résumé is attached and I would be glad to talk.", nome]
+        assunto = f"Application: {tit}"
+    else:
+        partes = [f"Olá, equipe de recrutamento da {emp}.",
+                  f"Tenho interesse na vaga de {tit}. Sou {cargo or 'profissional da área'}"
+                  + (f", com {anos} anos de experiência" if anos else "") + (f", e trago experiência em {', '.join(fortes)}" if fortes else "") + "."]
+        if destaque:
+            partes.append(f"Um resultado recente: {destaque}")
+        partes += ["Envio meu currículo em anexo e fico à disposição para conversar.", nome]
+        assunto = f"Candidatura: {tit}"
+    return {"assunto": assunto + (f" – {nome}" if nome else ""), "mensagem": "\n\n".join(p for p in partes if p), "motor": motor, "ia": False}

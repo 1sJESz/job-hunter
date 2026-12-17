@@ -146,3 +146,20 @@ def test_vaga_manual_analisada():
                                                       "descricao": "Vaga remota para qualidade com Power BI, causa raiz e inglês avançado. PJ."})
     assert r.status_code == 201, r.text
     assert r.json()["status"] == "Salva" and r.json()["analise"]["contrato"] == "PJ"
+
+
+def test_ingles_de_ponta_a_ponta():
+    h = conta("english@exemplo.com")
+    h["X-Lang"] = "en"
+    assert cli.post("/api/buscas", headers=h).json()["detail"].startswith("Upload your résumé")
+    cli.post("/api/curriculo", json={"nome": "cv.txt", "texto": CV}, headers=h)
+    bid = cli.post("/api/buscas", json={"lingua": "en"}, headers=h).json()["id"]
+    assert cli.get(f"/api/buscas/{bid}", headers=h).json()["status"] == "concluida"
+    v = cli.get("/api/vagas", headers=h).json()[0]
+    assert v["faixa"] in {"excelente", "bom", "parcial", "baixo"}
+    assert v["analise"]["pontos_fortes"][0].startswith("You prove")
+    assert "applicants" in v["motivo_chance"]
+    assert cli.post(f"/api/vagas/{v['id']}/carta", headers=h).json()["mensagem"].startswith("Hello")
+    from openpyxl import load_workbook
+    x = cli.get("/api/vagas/exportar.xlsx?lingua=en", headers=h)
+    assert load_workbook(io.BytesIO(x.content)).active["A1"].value == "Found on"

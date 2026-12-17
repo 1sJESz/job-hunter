@@ -21,6 +21,10 @@
 |---|---|
 | ![Detalhe](docs/img/app_vaga_detalhe.png) | ![Celular](docs/img/app_celular.png) |
 
+**Modo noturno e diurno, em português e inglês.** O site abre no tema e no idioma do aparelho e lembra a escolha. Com o idioma em inglês, a IA também escreve o perfil, as análises e as mensagens em inglês.
+
+![Modo diurno, em inglês](docs/img/app_claro_en.png)
+
 ## Onde a busca procura
 
 | Fonte | O que traz | Precisa de chave? |
@@ -119,7 +123,7 @@ Mais em [docs/decisoes_e_limites.md](docs/decisoes_e_limites.md) e a evolução 
 
 ## Identidade visual
 
-Site, relatório e gráficos seguem a identidade "Espresso Editorial": espresso #302A24, lavanda #8F86D6, areia #E2CFA2, rosé #E08A76, títulos em Archivo Black e texto em Montserrat. Arquivos em [docs/identidade/](docs/identidade/).
+Site, relatório e gráficos seguem a identidade "Espresso Editorial": fundo Espresso #302A24, cards Grafite #3A332C, blocos claros em Névoa #E4E4DE com canto orgânico, Rosé #E08A76 como assinatura (botões e destaques), Lavanda #8F86D6 como série principal e Areia #E2CFA2 como apoio. Títulos em Archivo Black, em caixa-alta e vazados nas seções; texto em Montserrat. O modo diurno inverte a base (Névoa no fundo, blocos em Espresso). Arquivos em [docs/identidade/](docs/identidade/).
 
 ## Autora
 

@@ -79,7 +79,25 @@ def nota_modelo(v: dict, perfil: dict) -> float:
     return 10  # não informado
 
 
-def pontuar(v: dict, perfil: dict) -> dict:
+MOTIVOS_EN = [
+    (r"candidatos não informados \(base 3\)", "applicants not reported (base 3)"),
+    (r"(\d+) candidatos \(base (\d)\)", r"\1 applicants (base \2)"),
+    (r"pede a combinação rara do perfil \(\+1\)", "asks for your rare skill mix (+1)"),
+    (r"publicada há menos de 24 h ou fora dos grandes sites \(\+1\)", "posted under 24 h ago or outside the big job boards (+1)"),
+    (r"candidatura simplificada de marca grande ou vaga genérica \(−1\)", "big-brand easy apply or generic role (−1)"),
+    (r"exige 2 ou mais coisas que ela não tem \(−1\)", "requires 2 or more things you do not have (−1)"),
+]
+
+
+def traduzir_motivo(txt: str, lingua: str) -> str:
+    if lingua != "en":
+        return txt
+    for padrao, novo in MOTIVOS_EN:
+        txt = re.sub(padrao, novo, txt)
+    return txt
+
+
+def pontuar(v: dict, perfil: dict, lingua: str = "pt") -> dict:
     a = v.get("analise") or {}
     notas = a.get("notas") or {}
     pretensao = float(perfil.get("pretensao_minima") or 0)
@@ -98,9 +116,9 @@ def pontuar(v: dict, perfil: dict) -> dict:
     )
     m, c = indice_match(vaga), chance_unica(vaga)
     n = round(m["indice"])
-    faixa = "Encaixe excelente" if n >= 80 else "Bom encaixe" if n >= 65 else "Encaixe parcial" if n >= 50 else "Encaixe baixo"
+    faixa = "excelente" if n >= 80 else "bom" if n >= 65 else "parcial" if n >= 50 else "baixo"
     return {"indice": n, "faixa": faixa, "partes": m["partes"], "decomposicao": m["decomposicao"],
-            "chance": c["chance"], "motivo_chance": c["motivo"], "prioridade": prioridade(vaga)}
+            "chance": c["chance"], "motivo_chance": traduzir_motivo(c["motivo"], lingua), "prioridade": prioridade(vaga)}
 
 
 # ---------------------------------------------------------------- progresso
@@ -111,7 +129,7 @@ def _salvar_progresso(bid: int, status: str, prog: dict):
                     (status, json.dumps(prog, ensure_ascii=False), agora(), bid))
 
 
-def iniciar(uid: int) -> int:
+def iniciar(uid: int, lingua: str = "pt") -> int:
     """Cria a busca e a executa em segundo plano (ou na hora, nos testes)."""
     with conexao() as con:
         ativa = con.execute("SELECT id, atualizado_em FROM buscas WHERE user_id = ? AND status = 'rodando' ORDER BY id DESC",
@@ -125,20 +143,20 @@ def iniciar(uid: int) -> int:
                           (uid, json.dumps({"etapa": "preparando"}), agora(), agora()))
         bid = cur.lastrowid
     if os.environ.get("JOBHUNTER_BUSCA_SINCRONA"):
-        executar(bid, uid)
+        executar(bid, uid, lingua)
     else:
-        threading.Thread(target=executar, args=(bid, uid), daemon=True).start()
+        threading.Thread(target=executar, args=(bid, uid, lingua), daemon=True).start()
     return bid
 
 
-def executar(bid: int, uid: int):
+def executar(bid: int, uid: int, lingua: str = "pt"):
     try:
-        _executar(bid, uid)
+        _executar(bid, uid, lingua)
     except Exception as erro:  # nunca deixa a busca "rodando" para sempre
-        _salvar_progresso(bid, "erro", {"etapa": "erro", "mensagem": f"A busca parou por um erro interno ({type(erro).__name__})."})
+        _salvar_progresso(bid, "erro", {"etapa": "erro", "erro": type(erro).__name__})
 
 
-def _executar(bid: int, uid: int):
+def _executar(bid: int, uid: int, lingua: str = "pt"):
     with conexao() as con:
         perfil = ler_perfil(con, uid)
         vistas = {chave(json.loads(r["dados"])) for r in con.execute("SELECT dados FROM vagas WHERE user_id = ?", (uid,))}
@@ -169,7 +187,7 @@ def _executar(bid: int, uid: int):
                 except F.FonteErro as e:
                     erros.append(str(e))
                 except Exception:
-                    erros.append("resposta inesperada do site")
+                    erros.append("inesperado")
                 if fonte == "linkedin" and i < len(termos) - 1:
                     time.sleep(1.2)
         with trava:
@@ -203,7 +221,7 @@ def _executar(bid: int, uid: int):
 
     # 3. triagem rápida e detalhes do LinkedIn (descrição e número de candidatos)
     for v in unicas:
-        v["analise"] = limpar(analisar_heuristica(perfil, v))
+        v["analise"] = limpar(analisar_heuristica(perfil, v, lingua))
     unicas.sort(key=lambda v: -pontuar(v, perfil)["indice"])
     selecionadas = unicas[:MAX_RESULTADOS]
     prog.update(etapa="detalhando", novas=len(selecionadas))
@@ -211,7 +229,7 @@ def _executar(bid: int, uid: int):
     for v in [v for v in selecionadas if v["fonte"] == "LinkedIn"][:10]:
         try:
             F.detalhar_linkedin(v)
-            v["analise"] = limpar(analisar_heuristica(perfil, v))
+            v["analise"] = limpar(analisar_heuristica(perfil, v, lingua))
             time.sleep(0.6)
         except Exception:
             continue
@@ -225,7 +243,7 @@ def _executar(bid: int, uid: int):
     _salvar_progresso(bid, "rodando", prog)
     for i in range(0, n_ia, LOTE_IA):
         lote = selecionadas[i:i + LOTE_IA]
-        analises = analisar_lote(perfil, lote)
+        analises = analisar_lote(perfil, lote, lingua=lingua)
         with conexao() as con:
             registrar_uso(con, uid)
         for v, a in zip(lote, analises):
@@ -239,9 +257,6 @@ def _executar(bid: int, uid: int):
             v.update(busca_id=bid, origem="busca", encontrada_em=agora())
             con.execute("INSERT INTO vagas (user_id, dados, status, criado_em, atualizado_em) VALUES (?, ?, 'Encontrada', ?, ?)",
                         (uid, json.dumps(v, ensure_ascii=False), agora(), agora()))
-    erros = [f["nome"] for f in prog["fontes"].values() if f["status"] == "erro"]
-    prog.update(etapa="concluida", fim=agora(),
-                mensagem=(f"{len(selecionadas)} vagas novas para o seu perfil." if selecionadas else
-                          "Nenhuma vaga nova desta vez. Tente ampliar os cargos-alvo ou os modelos de trabalho no Perfil.")
-                + (f" Sem resposta agora: {', '.join(erros)}." if erros else ""))
+    prog.update(etapa="concluida", fim=agora(), novas=len(selecionadas),
+                sem_resposta=[f["nome"] for f in prog["fontes"].values() if f["status"] == "erro"])
     _salvar_progresso(bid, "concluida", prog)
