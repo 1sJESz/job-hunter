@@ -191,6 +191,9 @@ def chamar_ia(nome: str, prompt: str) -> str:
                     if e.code in (429, 500, 503):
                         break
                     raise
+                except (TimeoutError, urllib.error.URLError) as e:  # demorou demais: tenta o modelo reserva
+                    ultimo = e
+                    break
         raise ultimo
     if nome in URLS_OPENAI:
         r = _post_json(URLS_OPENAI[nome], {"model": modelo(nome), "temperature": 0.2,
@@ -348,6 +351,7 @@ Regras:
 - combinacao_rara: quantos itens da COMBINAÇÃO RARA a vaga pede e o currículo comprova.
 - contrato: CLT, PJ, Estágio, Temporário ou Não informado. salario_min e salario_max: valor mensal em reais, só números; se a vaga não informa, estime pelo mercado brasileiro e marque salario_estimado true; se não der para estimar, null.
 - generica_entrada: true se for vaga genérica de entrada com muitas pessoas concorrendo (ex.: operador de telemarketing).
+- alerta: se a vaga tiver sinal de golpe ou de anúncio pouco confiável (pede pagamento, taxa, Pix ou compra de material; contato só por WhatsApp ou e-mail pessoal; salário muito acima do mercado para pouca exigência; empresa não identificada; promessa de renda fácil), escreva o motivo em 1 frase; se não houver, deixe "".
 
 Formato:
 {"vagas": [{"id": "v1", "resumo_vaga": "", "encaixe": "",
@@ -356,7 +360,7 @@ Formato:
   "pontos_fortes": ["até 3"], "pontos_fracos": ["até 3"], "penalidades": [["motivo", -5]],
   "combinacao_rara": 0, "palavras_chave_faltando": ["termos da vaga que valem entrar no currículo, se forem verdade"],
   "dica": "o que destacar na candidatura", "nivel": "Júnior|Pleno|Sênior|...", "contrato": "CLT",
-  "salario_min": null, "salario_max": null, "salario_estimado": false, "generica_entrada": false}]}
+  "salario_min": null, "salario_max": null, "salario_estimado": false, "generica_entrada": false, "alerta": ""}]}
 
 PERFIL: {perfil}
 COMBINAÇÃO RARA: {rara}
@@ -451,7 +455,23 @@ def analisar_heuristica(perfil: dict, vaga: dict, lingua: str = "pt") -> dict:
         "nivel": nivel_vaga, "contrato": contrato_do_texto(texto_vaga),
         "salario_min": smin, "salario_max": smax, "salario_estimado": False,
         "generica_entrada": bool(re.search(r"telemarketing|operador de atendimento|operador de caixa|repositor", van)),
+        "alerta": alerta_golpe(texto_vaga, vaga.get("empresa", ""), en),
     }
+
+
+GOLPE = re.compile(r"taxa de (inscri|cadastro|ades)|pagar (uma )?taxa|pague|deposito|dep[oó]sito|via pix|kit (inicial|de trabalho)|"
+                   r"renda extra|ganhe (at[eé] )?r\$|ganhos de at[eé]|trabalhe de casa ganhando|sem experi[eê]ncia.{0,40}r\$ ?\d{2}\.?\d{3}|"
+                   r"chame no whats|s[oó] (pelo|por) whats|bit\.ly|encurtador|investimento inicial", re.I)
+
+
+def alerta_golpe(texto: str, empresa: str = "", en: bool = False) -> str:
+    """Sinais comuns de anúncio falso. A IA faz uma checagem mais completa; esta é a rede de segurança."""
+    m = GOLPE.search(normalizar(texto))
+    if m:
+        return (f'Possible scam: the ad mentions "{m.group(0)}".' if en else f'Possível golpe: o anúncio fala em "{m.group(0)}".')
+    if not empresa.strip() or empresa.strip().lower() in {"empresa não informada", "confidencial", "sigilosa"}:
+        return ("Company not identified: check the ad carefully." if en else "Empresa não identificada: confira o anúncio com cuidado.")
+    return ""
 
 
 def limpar(r: dict) -> dict:
@@ -492,6 +512,7 @@ def limpar(r: dict) -> dict:
         r[k] = v if v and 300 <= v <= 200000 else None
     r["salario_estimado"] = bool(r.get("salario_estimado")) and (r["salario_min"] or r["salario_max"]) is not None
     r["generica_entrada"] = bool(r.get("generica_entrada"))
+    r["alerta"] = str(r.get("alerta") or "")[:200]
     r["ia"] = r["motor"].startswith("IA")
     return r
 
@@ -517,6 +538,8 @@ def analisar_lote(perfil: dict, vagas: list[dict], usar_ia: bool = True, lingua:
         a = por_id.get(f"v{i + 1}")
         if a:
             a["motor"] = motor
+            if not a.get("alerta"):  # rede de segurança: sinais óbvios de golpe que a IA deixou passar
+                a["alerta"] = alerta_golpe(f"{v.get('titulo', '')}\n{v.get('descricao', '')}", v.get("empresa", ""), lingua == "en")
             saida.append(limpar(a))
         else:
             h = analisar_heuristica(perfil, v, lingua)

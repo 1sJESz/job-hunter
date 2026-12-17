@@ -4,6 +4,7 @@ import tempfile
 
 os.environ["JOBHUNTER_DB"] = os.path.join(tempfile.mkdtemp(), "teste.db")
 os.environ["JOBHUNTER_BUSCA_SINCRONA"] = "1"
+os.environ["JOBHUNTER_FONTES_NAO_OFICIAIS"] = "1"
 for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
     os.environ.pop(k, None)
 
@@ -36,9 +37,9 @@ VAGAS_FALSAS = {
          "modelo": "presencial", "url": "https://delta.gupy.io/job/3", "descricao": "Analista de dados presencial em SP com SQL.",
          "publicado_em": "", "salario_texto": "", "candidatos": None, "logo": ""},
     ],
-    "linkedin": [
-        {"fonte": "LinkedIn", "id_externo": "9", "titulo": "Analista de Qualidade Pleno", "empresa": "Beta", "local": "Brasil",
-         "modelo": "remoto", "url": "https://www.linkedin.com/jobs/view/9", "descricao": "", "publicado_em": "",
+    "carreiras": [
+        {"fonte": "Página de carreira", "id_externo": "gh-9", "titulo": "Analista de Qualidade Pleno", "empresa": "Beta", "local": "Brasil",
+         "modelo": "remoto", "url": "https://job-boards.greenhouse.io/beta/jobs/9", "descricao": "", "publicado_em": "",
          "salario_texto": "", "candidatos": None, "logo": ""},
     ],
 }
@@ -98,7 +99,7 @@ def test_busca_encontra_filtra_deduplica_e_pontua():
     h = conta("busca@exemplo.com")
     cli.post("/api/curriculo", json={"nome": "cv.txt", "texto": CV}, headers=h)
     perfil = cli.get("/api/perfil", headers=h).json()
-    perfil.update(cargos_alvo=["Analista de Qualidade", "Analista de Dados"], modelos=["remoto"], fontes=["gupy", "linkedin", "remotive"])
+    perfil.update(cargos_alvo=["Analista de Qualidade", "Analista de Dados"], modelos=["remoto"], fontes=["gupy", "carreiras", "remotive"])
     assert cli.put("/api/perfil", json=perfil, headers=h).status_code == 200
     bid = cli.post("/api/buscas", headers=h).json()["id"]
     b = cli.get(f"/api/buscas/{bid}", headers=h).json()
@@ -106,7 +107,7 @@ def test_busca_encontra_filtra_deduplica_e_pontua():
     assert b["fontes"]["remotive"]["status"] == "erro"
     vagas = cli.get("/api/vagas?status=Encontrada", headers=h).json()
     titulos = [(v["empresa"], v["titulo"]) for v in vagas]
-    assert titulos.count(("Beta", "Analista de Qualidade Pleno")) == 1  # duplicada entre Gupy e LinkedIn
+    assert titulos.count(("Beta", "Analista de Qualidade Pleno")) == 1  # duplicada entre Gupy e página de carreira
     assert not any(v["titulo"].startswith("Desenvolvedor Java") for v in vagas)  # nada a ver com o perfil
     assert not any(v["modelo"] == "presencial" for v in vagas)  # perfil só remoto
     v = vagas[0]
@@ -163,3 +164,32 @@ def test_ingles_de_ponta_a_ponta():
     from openpyxl import load_workbook
     x = cli.get("/api/vagas/exportar.xlsx?lingua=en", headers=h)
     assert load_workbook(io.BytesIO(x.content)).active["A1"].value == "Found on"
+
+
+def test_filtros_da_busca_tiram_vagas_antigas_e_ficam_no_perfil(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    antiga = (datetime.now(timezone.utc) - timedelta(days=65)).isoformat()
+    nova = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    def falso(fonte, termo, so_remoto, local=""):
+        if fonte != "gupy":
+            return []
+        base = {"fonte": "Gupy", "local": "Brasil", "modelo": "remoto", "url": "https://x.gupy.io/1", "descricao": "Qualidade, Power BI e SQL.",
+                "salario_texto": "", "candidatos": None, "logo": ""}
+        return [dict(base, id_externo="a", titulo="Analista de Qualidade", empresa="Antiga", publicado_em=antiga),
+                dict(base, id_externo="b", titulo="Analista de Qualidade", empresa="Nova", publicado_em=nova)]
+    monkeypatch.setattr(F, "buscar", falso)
+    h = conta("filtros@exemplo.com")
+    cli.post("/api/curriculo", json={"nome": "cv.txt", "texto": CV}, headers=h)
+    cli.post("/api/buscas", json={"max_dias": 7, "modelos": ["remoto"], "aceita_internacional": False}, headers=h)
+    empresas = {v["empresa"] for v in cli.get("/api/vagas", headers=h).json()}
+    assert empresas == {"Nova"}
+    p = cli.get("/api/perfil", headers=h).json()
+    assert p["max_dias"] == 7 and p["aceita_internacional"] is False
+
+
+def test_foto_do_perfil():
+    h = conta("foto@exemplo.com")
+    assert cli.put("/api/perfil/avatar", json={"imagem": "javascript:alert(1)"}, headers=h).status_code == 422
+    img = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
+    assert cli.put("/api/perfil/avatar", json={"imagem": img}, headers=h).status_code == 200
+    assert cli.get("/api/me", headers=h).json()["avatar"] == img

@@ -23,7 +23,7 @@
   <main class="auth-form">
     <div class="auth-caixa">
       <button class="btn btn-sec btn-grande convidado-btn" id="btn-convidado" type="button"><span data-en="Use without an account">Usar sem criar conta</span></button>
-      <p class="nota-auth" data-en="No sign-up: your data is deleted after 7 days without use.">Sem cadastro: seus dados são apagados depois de 7 dias sem uso.</p>
+      <p class="nota-auth" data-en="No sign-up: your data is deleted 24 hours after your last use.">Sem cadastro: seus dados são apagados 24 horas depois do último uso.</p>
       <div class="social" id="social"></div>
       <div class="ou"><span data-en="or with email">ou com e-mail</span></div>
       <div class="abas" role="tablist">
@@ -39,27 +39,52 @@
         <p class="erro-form" id="erro-auth" role="alert"></p>
         <button class="btn btn-primario btn-grande" type="submit" id="btn-auth"></button>
       </form>
-      <p class="nota-auth"><span data-en="Your résumé is saved without email, phone or CPF.">Seu currículo é salvo sem e-mail, telefone e CPF.</span> <a href="/privacidade" data-en="Privacy">Privacidade</a></p>
+      <p class="nota-auth"><span data-en="Your résumé is saved without email, phone or CPF.">Seu currículo é salvo sem e-mail, telefone e CPF.</span> <a href="/privacidade" data-en="Privacy">Privacidade</a> · <a href="/termos" data-en="Terms">Termos</a></p>
     </div>
   </main>
 </div>
 
-<!-- aplicativo -->
+<!-- aplicativo
+     Estrutura: menu no topo (como um site), gaveta lateral de vidro fosco que aparece ao passar o mouse
+     na borda esquerda (ou pelo botão de menu) e barra de navegação embaixo no celular. -->
 <div id="tela-app" class="app" hidden>
-  <nav class="lateral" aria-label="Menu">
+  <header class="topo-app">
+    <button class="alt menu-botao" id="abrir-gaveta" type="button" aria-controls="gaveta" aria-expanded="false" aria-label="Menu">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <a class="marca" href="/app#vagas"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
-    <div class="menu">
+    <nav class="menu menu-topo" aria-label="Principal">
       <a href="#perfil" data-rota="perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span data-en="My profile">Meu perfil</span></a>
-      <a href="#vagas" data-rota="vagas"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-en="Jobs found">Vagas encontradas</span><em id="cont-vagas"></em></a>
+      <a href="#vagas" data-rota="vagas"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-en="Jobs found">Vagas encontradas</span><em class="cont-vagas"></em></a>
       <a href="#candidaturas" data-rota="candidaturas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg><span data-en="Applications">Candidaturas</span></a>
       <a href="#painel" data-rota="painel"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-en="Dashboard">Painel</span></a>
-    </div>
-    <div class="lateral-rodape">
-      <div class="uso" id="uso-ia"></div>
+    </nav>
+    <div class="topo-direita">
       <span class="alternadores"><button class="alt" data-alternar="lingua"></button><button class="alt" data-alternar="tema"></button></span>
-      <div class="quem"><span id="quem-nome"></span><button class="btn btn-fantasma" id="btn-sair" data-en="Sign out">Sair</button></div>
+      <a class="avatar-link" href="#perfil" id="avatar-topo" aria-label="Meu perfil"></a>
+    </div>
+  </header>
+
+  <div class="gatilho-gaveta" aria-hidden="true"><span></span></div>
+  <aside class="gaveta" id="gaveta" aria-label="Menu lateral">
+    <div class="gaveta-pessoa"><div id="avatar-gaveta"></div><div><b id="quem-nome"></b><small id="quem-tipo"></small></div></div>
+    <nav class="menu menu-gaveta" aria-label="Seções">
+      <a href="#perfil" data-rota="perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span data-en="My profile">Meu perfil</span></a>
+      <a href="#vagas" data-rota="vagas"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-en="Jobs found">Vagas encontradas</span><em class="cont-vagas"></em></a>
+      <a href="#candidaturas" data-rota="candidaturas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg><span data-en="Applications">Candidaturas</span></a>
+      <a href="#painel" data-rota="painel"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-en="Dashboard">Painel</span></a>
+    </nav>
+    <div class="gaveta-rodape">
+      <div class="uso" id="uso-ia"></div>
+      <button class="btn btn-sec" id="btn-sair" type="button" data-en="Sign out">Sair</button>
       <p class="credito"><span data-en="Built by">Desenvolvido por</span> <a href="https://github.com/1sJESz" target="_blank" rel="noopener">1sJESz</a></p>
     </div>
+  </aside>
+
+  <nav class="menu menu-celular" aria-label="Seções">
+      <a href="#perfil" data-rota="perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span data-en="My profile">Meu perfil</span></a>
+      <a href="#vagas" data-rota="vagas"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-en="Jobs found">Vagas encontradas</span><em class="cont-vagas"></em></a>
+      <a href="#candidaturas" data-rota="candidaturas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg><span data-en="Applications">Candidaturas</span></a>
+      <a href="#painel" data-rota="painel"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-en="Dashboard">Painel</span></a>
   </nav>
   <main class="conteudo" id="conteudo" tabindex="-1"></main>
 </div>

@@ -15,7 +15,7 @@ from app.db import conexao
 LINGUA: ContextVar[str] = ContextVar("lingua", default="pt")
 
 DIAS_SESSAO = 30          # sessão de conta expira em 30 dias
-DIAS_CONVIDADO = 7        # uso sem conta: dados apagados após 7 dias sem acesso
+HORAS_CONVIDADO = 24      # uso sem conta: dados apagados 24 horas depois do último acesso
 
 
 def M(pt: str, en: str) -> str:
@@ -52,15 +52,15 @@ def apagar_usuario(con, uid: int):
 
 
 def limpar_expirados(forcar: bool = False):
-    """Apaga sessões vencidas, convidados sem uso há 7 dias e registros temporários. Roda no máximo 1 vez por hora."""
+    """Apaga sessões vencidas, convidados sem uso há 24 horas e registros temporários. Roda no máximo a cada 15 minutos."""
     global _ultima_limpeza
-    if not forcar and time.time() - _ultima_limpeza < 3600:
+    if not forcar and time.time() - _ultima_limpeza < 900:
         return
     _ultima_limpeza = time.time()
     with conexao() as con:
         con.execute("DELETE FROM sessions WHERE criado_em < ? AND user_id IN (SELECT id FROM users WHERE convidado = 0)", (ha(DIAS_SESSAO),))
         velhos = [r["id"] for r in con.execute(
-            "SELECT id FROM users WHERE convidado = 1 AND COALESCE(ultimo_acesso, criado_em) < ?", (ha(DIAS_CONVIDADO),))]
+            "SELECT id FROM users WHERE convidado = 1 AND COALESCE(ultimo_acesso, criado_em) < ?", (ha(minutos=HORAS_CONVIDADO * 60),))]
         for uid in velhos:
             apagar_usuario(con, uid)
         con.execute("DELETE FROM tentativas_login WHERE em < ?", (ha(1),))

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field
 from app import busca as B
 from app import contas
 from app import fontes as F
-from app.comum import DIAS_CONVIDADO, LINGUA, M, agora, usuario_atual
+from app.comum import HORAS_CONVIDADO, LINGUA, M, agora, limpar_expirados, usuario_atual
 from app.analise import anonimizar, analisar_lote, extrair_perfil, extrair_texto_pdf, gerar_carta, ia_disponivel, limpar, provedor
 from app.db import PG, conexao, iniciar_banco
 
@@ -33,13 +34,14 @@ STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Encontrada", "Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada", "Descartada"]
 FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 
-app = FastAPI(title="Job Hunter", version="2.2.0")
+app = FastAPI(title="Job Hunter", version="2.3.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
+limpar_expirados(forcar=True)  # ao ligar o servidor, já apaga convidados e sessões vencidos
 app.include_router(contas.rota)
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
@@ -86,6 +88,7 @@ class PerfilIn(BaseModel):
     cidades: list[str] = []
     aceita_internacional: bool = True
     pretensao_minima: float = 0
+    max_dias: int = 14
     fontes: list[str] = B.FONTES_PADRAO
 
 
@@ -115,7 +118,7 @@ def me(u=Depends(usuario_atual)):
         p = B.ler_perfil(con, u["id"])
         restantes = B.ia_restante(con, u["id"])
     return {"nome": u["nome"], "email": "" if u["convidado"] else u["email"], "tem_curriculo": bool(p.get("curriculo_texto")),
-            "convidado": bool(u["convidado"]), "dias_convidado": DIAS_CONVIDADO, "entrada": u["provedor"],
+            "convidado": bool(u["convidado"]), "horas_convidado": HORAS_CONVIDADO, "avatar": p.get("avatar", ""), "entrada": u["provedor"],
             "ia": ia_disponivel(), "ia_restante_hoje": restantes, "limite_ia_dia": B.LIMITE_IA_DIA}
 
 
@@ -188,7 +191,11 @@ def listar_fontes():
 # ---------------------------------------------------------------- busca
 
 class BuscaIn(BaseModel):
+    """Filtros escolhidos na tela antes de buscar; ficam salvos no perfil para a próxima vez."""
     lingua: str = "pt"
+    max_dias: Optional[int] = None          # só vagas publicadas nos últimos N dias (0 = qualquer data)
+    modelos: Optional[list[str]] = None     # remoto, hibrido, presencial
+    aceita_internacional: Optional[bool] = None
 
 
 @app.post("/api/buscas")
@@ -197,7 +204,32 @@ def nova_busca(b: Optional[BuscaIn] = None, u=Depends(usuario_atual)):
         p = B.ler_perfil(con, u["id"])
     if not p.get("curriculo_texto"):
         raise HTTPException(422, M("Envie seu currículo primeiro: é com ele que a busca encontra as vagas certas.", "Upload your résumé first: the search uses it to find the right jobs."))
+    if b:  # guarda os filtros da tela no perfil, para a busca usar e a tela lembrar
+        if b.max_dias is not None:
+            p["max_dias"] = max(0, min(int(b.max_dias), 90))
+        if b.modelos is not None:
+            p["modelos"] = [m for m in b.modelos if m in ("remoto", "hibrido", "presencial")] or ["remoto"]
+        if b.aceita_internacional is not None:
+            p["aceita_internacional"] = bool(b.aceita_internacional)
+        with conexao() as con:
+            con.execute("INSERT OR REPLACE INTO perfis VALUES (?, ?)", (u["id"], json.dumps(p, ensure_ascii=False)))
     return {"id": B.iniciar(u["id"], "en" if (b and b.lingua == "en") else LINGUA.get())}
+
+
+class AvatarIn(BaseModel):
+    imagem: str = Field(default="", max_length=90_000)  # data URL pequena (o site reduz para 160 x 160)
+
+
+@app.put("/api/perfil/avatar")
+def salvar_avatar(a: AvatarIn, u=Depends(usuario_atual)):
+    """Foto ou desenho da pessoa, guardado no próprio perfil. Vazio remove."""
+    if a.imagem and not re.match(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$", a.imagem):
+        raise HTTPException(422, M("Envie uma imagem PNG, JPG ou WebP.", "Upload a PNG, JPG or WebP image."))
+    with conexao() as con:
+        p = B.ler_perfil(con, u["id"])
+        p["avatar"] = a.imagem
+        con.execute("INSERT OR REPLACE INTO perfis VALUES (?, ?)", (u["id"], json.dumps(p, ensure_ascii=False)))
+    return {"ok": True}
 
 
 def busca_publica(row) -> dict:
@@ -245,7 +277,10 @@ def todas(uid: int, status: Optional[str] = None) -> list[dict]:
             sql += " AND status = ?"
             args.append(status)
         vagas = [serializar(r, perfil) for r in con.execute(sql, args)]
-    return sorted(vagas, key=lambda x: (-x["prioridade"], -x["indice"]))
+    # vagas analisadas pela IA vêm antes das que só tiveram a análise rápida (que costuma ser otimista);
+    # vagas com alerta de golpe vão para o fim
+    peso = lambda x: (0.3 if (x.get("analise") or {}).get("alerta") else 1) * (1 if (x.get("analise") or {}).get("ia") else 0.85)
+    return sorted(vagas, key=lambda x: (-x["prioridade"] * peso(x), -x["indice"]))
 
 
 @app.get("/api/vagas")
@@ -453,3 +488,8 @@ def aplicativo():
 @app.get("/privacidade")
 def privacidade():
     return FileResponse(STATIC / "privacidade.html")
+
+
+@app.get("/termos")
+def termos():
+    return FileResponse(STATIC / "termos.html")

@@ -2,7 +2,7 @@
 
 Para cada conta, a busca:
 1. pega os cargos-alvo do perfil (montados pela IA a partir do currículo);
-2. consulta as fontes em paralelo (Gupy, LinkedIn, Remotive, Jobicy e, com chave, Adzuna e Jooble);
+2. consulta as fontes em paralelo (LinkedIn, Gupy, páginas de carreira, Remotive, Jobicy e, com chave, Adzuna e Jooble);
 3. junta, tira duplicadas e o que a pessoa já viu, e filtra pelo modelo de trabalho e pela cidade;
 4. faz uma triagem rápida e manda as melhores para a IA, que resume a vaga e compara com o perfil;
 5. calcula índice de match e chance com scoring/scoring.py e guarda tudo como "Encontrada".
@@ -25,10 +25,10 @@ from app.db import conexao
 from scoring.scoring import PISO_PADRAO, SALARIO_MINIMO, Vaga, chance_unica, indice_match, prioridade
 
 LIMITE_IA_DIA = int(os.environ.get("JOBHUNTER_LIMITE_IA_DIA", "25"))  # chamadas de IA por conta por dia
-MAX_RESULTADOS = int(os.environ.get("JOBHUNTER_MAX_RESULTADOS", "30"))
-MAX_IA_POR_BUSCA = int(os.environ.get("JOBHUNTER_MAX_IA_BUSCA", "15"))
+MAX_RESULTADOS = int(os.environ.get("JOBHUNTER_MAX_RESULTADOS", "60"))  # vagas novas guardadas por busca
+MAX_IA_POR_BUSCA = int(os.environ.get("JOBHUNTER_MAX_IA_BUSCA", "20"))  # quantas a IA analisa (o resto: análise rápida)
 LOTE_IA = 5
-FONTES_PADRAO = ["gupy", "linkedin", "remotive", "jobicy", "adzuna", "jooble"]
+FONTES_PADRAO = ["linkedin", "indeed", "gupy", "carreiras", "google", "remotive", "jobicy", "adzuna", "jooble"]
 
 
 def agora() -> str:
@@ -160,7 +160,8 @@ def _executar(bid: int, uid: int, lingua: str = "pt"):
     with conexao() as con:
         perfil = ler_perfil(con, uid)
         vistas = {chave(json.loads(r["dados"])) for r in con.execute("SELECT dados FROM vagas WHERE user_id = ?", (uid,))}
-    termos = [t for t in (perfil.get("cargos_alvo") or []) if t.strip()][:4] or [perfil.get("titulo") or "analista"]
+    termos = [t for t in (perfil.get("cargos_alvo") or []) if t.strip()][:6] or [perfil.get("titulo") or "analista"]
+    max_dias = int(perfil.get("max_dias", 14) or 0)  # 0 = qualquer data
     prefs = perfil.get("modelos") or ["remoto"]
     so_remoto = prefs == ["remoto"]
     cidades = [c for c in perfil.get("cidades") or [] if c.strip()]
@@ -179,7 +180,8 @@ def _executar(bid: int, uid: int, lingua: str = "pt"):
 
     def rodar(fonte: str):
         achadas, erros = [], []
-        for i, termo in enumerate(termos):
+        # Google Vagas e Indeed (Apify) têm cota mensal: usam só os primeiros cargos-alvo
+        for i, termo in enumerate(termos[:2] if fonte == "google" else termos[:4] if fonte == "indeed" else termos):
             locais = [None] if so_remoto or not cidades else cidades[:2]
             for local in locais:
                 try:
@@ -216,23 +218,29 @@ def _executar(bid: int, uid: int, lingua: str = "pt"):
             continue
         if not (tokens(v["titulo"]) & alvo):  # título sem nada a ver com o perfil
             continue
+        idade = F.horas_desde(v.get("publicado_em", ""))
+        if max_dias and idade is not None and idade > max_dias * 24:  # publicada antes do período escolhido
+            continue
         chaves.add(k)
         unicas.append(v)
 
-    # 3. triagem rápida e detalhes do LinkedIn (descrição e número de candidatos)
+    # 3. triagem rápida
     for v in unicas:
         v["analise"] = limpar(analisar_heuristica(perfil, v, lingua))
     unicas.sort(key=lambda v: -pontuar(v, perfil)["indice"])
     selecionadas = unicas[:MAX_RESULTADOS]
     prog.update(etapa="detalhando", novas=len(selecionadas))
     _salvar_progresso(bid, "rodando", prog)
-    for v in [v for v in selecionadas if v["fonte"] == "LinkedIn"][:10]:
+    for v in [v for v in selecionadas if v["fonte"] == "LinkedIn"][:12]:  # descrição e número de candidatos
         try:
             F.detalhar_linkedin(v)
             v["analise"] = limpar(analisar_heuristica(perfil, v, lingua))
             time.sleep(0.6)
         except Exception:
             continue
+    selecionadas = [v for v in selecionadas if not (v.get("modelo") in ("hibrido", "presencial") and v["fonte"] == "LinkedIn"
+                                                    and (v["modelo"] not in prefs or (cidades and not any(
+                                                        normalizar(c) in normalizar(v.get("local", "")) for c in cidades))))]
     selecionadas.sort(key=lambda v: -pontuar(v, perfil)["indice"])
 
     # 4. IA nas melhores, em lotes de 5, respeitando o limite diário da conta

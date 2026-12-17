@@ -3,7 +3,7 @@
 Segurança:
 - senha com PBKDF2 (200 mil iterações) e sal próprio;
 - no máximo 5 tentativas de login erradas em 15 minutos por e-mail e por IP;
-- sessão de conta expira em 30 dias; convidado sem acesso por 7 dias é apagado com tudo;
+- sessão de conta expira em 30 dias; convidado sem acesso por 24 horas é apagado com tudo;
 - login social por OAuth 2.0 / OpenID Connect, com "state" de uso único guardado no banco.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.comum import (DIAS_CONVIDADO, M, agora, apagar_usuario, contar_tentativas, criar_sessao, ha, hash_senha,
+from app.comum import (HORAS_CONVIDADO, M, agora, apagar_usuario, contar_tentativas, criar_sessao, ha, hash_senha,
                        ip_do_pedido, registrar_tentativa, usuario_atual)
 from app.db import conexao
 
@@ -115,7 +115,7 @@ def convidado(request: Request):
         uid = _novo_usuario(con, f"convidado-{secrets.token_hex(8)}@convidado.local", M("Convidado", "Guest"),
                             provedor="convidado", convidado=1)
         token = criar_sessao(con, uid)
-    return {"token": token, "convidado": True, "dias": DIAS_CONVIDADO}
+    return {"token": token, "convidado": True, "horas": HORAS_CONVIDADO}
 
 
 @rota.post("/api/auth/converter")

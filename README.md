@@ -29,12 +29,15 @@
 
 | Fonte | O que traz | Precisa de chave? |
 |---|---|---|
+| LinkedIn | A fonte principal: vagas públicas, com o número de candidatos (páginas públicas, sem login) | Não |
+| Indeed (via Apify) | O maior site de vagas, direto da fonte: o Apify roda o robô de coleta (cerca de US$ 0,10 por mil vagas; o plano grátis dá US$ 5 por mês) | Sim, `APIFY_TOKEN` |
 | Gupy | Vagas de empresas brasileiras, com a descrição completa | Não |
-| LinkedIn | Vagas públicas, com o número de candidatos (só páginas públicas, sem login) | Não |
+| Páginas de carreira (Greenhouse, Ashby, Lever) | Empresas que contratam no Brasil ou remoto para a América Latina (Stone, VTEX, QuintoAndar, XP, C6, BTG, EBANX, GitLab e outras; lista configurável) | Não |
 | Remotive e Jobicy | Vagas remotas internacionais; só entram as que aceitam quem mora no Brasil | Não |
+| Google Vagas (via SerpAPI) | O quadro de vagas da busca do Google, que junta Indeed, InfoJobs, Catho e outros; a IA marca sinais de golpe | Sim, plano grátis mensal |
 | Adzuna e Jooble | Agregadores com vagas brasileiras | Sim, grátis |
 
-A busca junta tudo, tira as duplicadas (a mesma vaga em dois sites conta uma vez), descarta o que a pessoa já viu, filtra por modelo de trabalho e cidade e só então manda as melhores para a IA.
+LinkedIn e Gupy não têm API pública oficial para candidatos: o app lê as páginas públicas, em baixo volume e sem login. Numa versão comercial, elas podem ser desligadas com `JOBHUNTER_FONTES_NAO_OFICIAIS=0`, ficando só as fontes oficiais. A busca junta tudo, tira as duplicadas, descarta o que a pessoa já viu e filtra por modelo de trabalho e cidade, inclusive vagas do LinkedIn marcadas como remotas que o texto mostra serem presenciais.
 
 ## A IA, de graça
 
@@ -54,12 +57,12 @@ O servidor usa o primeiro provedor que encontrar configurado:
 
 ## Contas, privacidade e segurança
 
-- **Sem cadastro:** dá para usar tudo sem criar conta. Os dados ficam ligados ao navegador e são apagados depois de 7 dias sem uso; a qualquer momento a pessoa cria a conta e leva perfil e vagas junto.
+- **Sem cadastro:** dá para usar tudo sem criar conta. Os dados ficam ligados ao navegador e são apagados 24 horas depois do último uso; a qualquer momento a pessoa cria a conta e leva perfil e vagas junto.
 - **Login com Google e LinkedIn** (OAuth 2.0 / OpenID Connect), além de e-mail e senha.
 - **Currículo anonimizado:** e-mail, telefone, CPF, CEP e links saem do texto antes de salvar ou de ir para a IA.
 - **Controle dos dados:** baixar tudo em JSON, apagar só o currículo ou apagar a conta inteira, com confirmação.
 - **Proteções:** senha com PBKDF2 e sal, 5 tentativas erradas travam o login por 15 minutos, sessão expira em 30 dias, limite de acessos sem conta por IP, cabeçalhos de segurança (CSP, HSTS, X-Frame-Options) e isolamento entre contas testado.
-- Aviso de privacidade em `/privacidade`.
+- Aviso de privacidade em `/privacidade` e termos de uso em `/termos`.
 
 ### Ativar o login com Google
 
@@ -92,6 +95,16 @@ uvicorn app.main:app --reload  # abra http://127.0.0.1:8000
 ```
 
 Sem `DATABASE_URL`, o app usa SQLite. Sem chave de IA, usa a análise por palavras-chave.
+
+## Filtros, volume e confiança
+
+- **Antes de buscar:** período de publicação (24 horas a 1 mês), modelo de trabalho e vagas internacionais. A escolha fica salva.
+- **Volume:** até 6 cargos-alvo por busca, 2 páginas por site, até 60 vagas novas guardadas e 20 analisadas pela IA.
+- **Golpes:** a IA e uma checagem automática marcam anúncios suspeitos (pede taxa ou Pix, só WhatsApp, empresa não identificada) e eles vão para o fim da lista.
+
+## Como mexer no código
+
+O guia [docs/COMO_MEXER.md](docs/COMO_MEXER.md) mostra onde fica cada coisa e o passo a passo para acrescentar um site de vagas, trocar a IA, mudar pesos, cores e textos.
 
 ## Como é por dentro
 

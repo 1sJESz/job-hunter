@@ -1,4 +1,15 @@
-/* Job Hunter — aplicativo (sem framework), em português e inglês */
+/* Job Hunter — aplicativo do site (JavaScript puro, sem framework), em português e inglês.
+
+   Como este arquivo está organizado (procure pelos títulos "/* ----"):
+   - utilidades ........ toast (avisos), api() (toda chamada ao servidor passa por aqui), datas e ícones
+   - autenticação ...... criar conta, entrar, usar sem conta, sair
+   - início ............ carrega a pessoa logada (/api/me), desenha avatar e uso da IA, roteia as páginas
+   - perfil ............ envio do currículo, dados que a IA leu, preferências, foto, privacidade
+   - busca e vagas ..... filtros antes da busca, progresso ao vivo e os cartões das vagas
+   - diálogos .......... janelas (mensagem de candidatura, notas, confirmar exclusão)
+   - candidaturas ...... quadro com arrastar e soltar e exportação para Excel
+   - painel ............ números e gráficos
+   Textos: L("português", "english") escolhe o idioma da tela. Cores e fontes ficam em css/estilo.css. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -15,7 +26,7 @@ const guardar = {
 };
 
 const S = { token: guardar.get("jh_token"), me: null, perfil: null, vagas: [], busca: null, fontes: [], timer: null, perfilNovo: false,
-  filtros: { lista: "todas", fonte: "", minimo: 0, ordem: "prioridade" } };
+  filtros: { lista: "todas", fonte: "", minimo: 0, idade: 0, ordem: "prioridade" } };
 
 const STATUS_QUADRO = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"];
 const NOME_STATUS = {
@@ -98,13 +109,32 @@ function botoesSociais(comSessao = false) {
 }
 function faixaConvidado() {
   if (!S.me?.convidado) return "";
-  return `<div class="faixa-convidado"><span>${L(`<b>Você está usando sem conta.</b> Seus dados são apagados depois de ${S.me.dias_convidado} dias sem uso.`,
-    `<b>You are using Job Hunter without an account.</b> Your data is deleted after ${S.me.dias_convidado} days without use.`)}</span>
+  return `<div class="faixa-convidado"><span>${L(`<b>Você está usando sem conta.</b> Seus dados são apagados ${S.me.horas_convidado} horas depois do último uso.`,
+    `<b>You are using Job Hunter without an account.</b> Your data is deleted ${S.me.horas_convidado} hours after your last use.`)}</span>
     <button class="btn btn-primario" data-acao="converter">${L("Criar conta e guardar", "Create account and keep it")}</button></div>`;
 }
 const alternadores = '<span class="alternadores"><button class="alt" data-alternar="lingua"></button><button class="alt" data-alternar="tema"></button></span>';
-const topoMovel = () => `<div class="topo-movel"><a class="marca" href="/"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
-  <span style="display:flex;gap:6px;align-items:center">${alternadores}<button class="btn btn-fantasma" data-acao="sair">${L("Sair", "Sign out")}</button></span></div>`;
+const topoMovel = () => "";  // o menu do topo agora fica fixo no app.html
+
+function avatarHtml(tamanho) {
+  const nome = S.me?.convidado ? "" : (S.me?.nome || "");
+  const iniciais = nome.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("") || "JH";
+  const estilo = `width:${tamanho}px;height:${tamanho}px;font-size:${Math.round(tamanho * 0.36)}px`;
+  return S.me?.avatar ? `<span class="avatar" style="${estilo}"><img src="${esc(S.me.avatar)}" alt=""></span>`
+    : `<span class="avatar" style="${estilo}" aria-hidden="true">${esc(iniciais)}</span>`;
+}
+
+/* gaveta lateral: abre ao passar o mouse na borda esquerda (CSS) ou pelo botão de menu */
+function abrirGaveta(abrir) {
+  $("#gaveta").classList.toggle("aberta", abrir);
+  $("#abrir-gaveta").setAttribute("aria-expanded", String(abrir));
+}
+$("#abrir-gaveta").onclick = () => abrirGaveta(!$("#gaveta").classList.contains("aberta"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") abrirGaveta(false); });
+document.addEventListener("click", (e) => {
+  if ($("#gaveta").classList.contains("aberta") && !e.target.closest("#gaveta, #abrir-gaveta")) abrirGaveta(false);
+});
+
 function finalizarPagina() {
   const pag = $("#conteudo .pagina");
   if (pag && S.me?.convidado && !$(".faixa-convidado", pag)) pag.insertAdjacentHTML("afterbegin", faixaConvidado());
@@ -213,6 +243,10 @@ function desenharUso() {
 async function carregarMe() {
   S.me = await api("/api/me");
   $("#quem-nome").textContent = S.me.convidado ? L("Sem conta", "No account") : S.me.nome;
+  $("#quem-tipo").textContent = S.me.convidado ? L("Dados apagados em 24 h", "Data deleted in 24 h")
+    : ({ google: "Google", linkedin: "LinkedIn" }[S.me.entrada] || S.me.email || "");
+  $("#avatar-topo").innerHTML = avatarHtml(36);
+  $("#avatar-gaveta").innerHTML = avatarHtml(52);
   desenharUso();
 }
 
@@ -234,6 +268,7 @@ async function rotear() {
   let rota = location.hash.slice(1);
   if (!ROTAS[rota]) rota = S.me?.tem_curriculo ? "vagas" : "perfil";
   $$(".menu a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
+  abrirGaveta(false);
   document.title = L(...TITULOS[rota]) + " | Job Hunter";
   clearInterval(S.timer);
   try { await ROTAS[rota](); } catch (e) { toast(e.message, true); }
@@ -369,6 +404,12 @@ async function paginaPerfil(usarCache = false) {
     ${S.perfilNovo ? `<div class="bloco-inv chamada" style="margin-bottom:24px"><div><h2>${L("Seu perfil está pronto", "Your profile is ready")}</h2>
       <p style="margin-top:8px">${L("Confira os cargos-alvo abaixo. Quando estiver tudo certo, comece a primeira busca.", "Check the target roles below. When everything looks right, start your first search.")}</p></div>
       <button class="btn btn-primario btn-grande" data-acao="salvar-buscar">${icone.busca}${L("Buscar vagas agora", "Search jobs now")}</button></div>` : ""}
+    <div class="card secao"><h2>${L("Sua foto ou desenho", "Your photo or drawing")}</h2>
+      <p class="apoio">${L("Aparece no menu. Fica só na sua conta; ao apagar a conta, ela vai junto.", "Shown in the menu. It stays in your account and is deleted with it.")}</p>
+      <div class="foto-perfil" style="margin-top:16px">${avatarHtml(84)}<div class="acoes">
+        <label class="btn btn-sec">${L("Escolher imagem", "Choose image")}<input type="file" id="arquivo-foto" accept="image/png,image/jpeg,image/webp" class="sr"></label>
+        ${S.me.avatar ? `<button type="button" class="btn btn-fantasma" id="remover-foto">${L("Remover", "Remove")}</button>` : ""}</div></div></div>
+
     <div class="card secao"><div class="arquivo"><div><b>${esc(p.curriculo_nome || L("Currículo", "Résumé"))}</b><br>
       <span>${L(`${p.curriculo_caracteres.toLocaleString(LOC())} caracteres lidos`, `${p.curriculo_caracteres.toLocaleString(LOC())} characters read`)}${p.atualizado_em ? L(", atualizado em ", ", updated on ") + new Date(p.atualizado_em).toLocaleDateString(LOC()) : ""}</span></div>
       <label class="btn btn-sec">${L("Trocar currículo", "Replace résumé")}<input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr"></label></div>
@@ -417,12 +458,37 @@ async function paginaPerfil(usarCache = false) {
   ligarFichas(c);
   $("#arquivo-cv").addEventListener("change", (e) => { if (e.target.files[0]) enviarCurriculo(e.target.files[0]); });
   $("[data-acao=exportar-dados]", c).onclick = exportarDados;
+  $("#arquivo-foto").addEventListener("change", (e) => { if (e.target.files[0]) enviarFoto(e.target.files[0]); });
+  if ($("#remover-foto")) $("#remover-foto").onclick = () => salvarFoto("");
   $("[data-acao=apagar-cv]", c).onclick = () => confirmarApagar("cv");
   $("[data-acao=apagar-conta]", c).onclick = () => confirmarApagar("conta");
   $("#form-perfil").onsubmit = async (e) => { e.preventDefault(); if (await salvarPerfil()) toast(L("Perfil salvo.", "Profile saved.")); };
   $$("[data-acao=salvar-buscar]", c).forEach((b) => (b.onclick = async () => {
     if (await salvarPerfil()) { S.perfilNovo = false; location.hash = "#vagas"; setTimeout(iniciarBusca, 60); }
   }));
+}
+
+/* foto: reduz no navegador para 160 x 160 (recorte quadrado no centro) antes de enviar */
+function enviarFoto(arq) {
+  if (!/^image\/(png|jpeg|webp)$/.test(arq.type)) return toast(L("Use uma imagem PNG, JPG ou WebP.", "Use a PNG, JPG or WebP image."), true);
+  const img = new Image();
+  img.onload = () => {
+    const lado = Math.min(img.width, img.height), tela = document.createElement("canvas");
+    tela.width = tela.height = 160;
+    tela.getContext("2d").drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, 160, 160);
+    URL.revokeObjectURL(img.src);
+    salvarFoto(tela.toDataURL("image/webp", 0.85));
+  };
+  img.onerror = () => toast(L("Não consegui abrir essa imagem.", "Could not open this image."), true);
+  img.src = URL.createObjectURL(arq);
+}
+async function salvarFoto(dataUrl) {
+  try {
+    await api("/api/perfil/avatar", { metodo: "PUT", corpo: { imagem: dataUrl } });
+    await carregarMe();
+    toast(dataUrl ? L("Foto salva.", "Photo saved.") : L("Foto removida.", "Photo removed."));
+    await paginaPerfil(true); finalizarPagina();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function salvarPerfil() {
@@ -438,6 +504,7 @@ async function salvarPerfil() {
     modelos: $$("input[name=modelo]:checked", f).map((i) => i.value),
     aceita_internacional: f.aceita_internacional.checked,
     pretensao_minima: Number(f.pretensao_minima.value || 0),
+    max_dias: S.perfil.max_dias ?? 14,
     fontes: $$("input[name=fonte]:checked", f).map((i) => i.value),
   };
   if (!corpo.cargos_alvo.length) { toast(L("Inclua pelo menos um cargo-alvo: é o que a busca digita nos sites.", "Add at least one target role: it is what the search types into the sites."), true); return false; }
@@ -500,8 +567,17 @@ function htmlChamada() {
     const ultima = b ? L(`Última busca em ${new Date(b.criado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.`, `Last search on ${new Date(b.criado_em).toLocaleString("en-US", { dateStyle: "short", timeStyle: "short" })}.`)
       : L("Você ainda não fez nenhuma busca.", "You have not searched yet.");
     const msg = mensagemBusca(b);
+    const p = S.perfil || {}, dias = p.max_dias ?? 14, mods = p.modelos || ["remoto"];
+    const periodo = [[1, L("Últimas 24 horas", "Last 24 hours")], [3, L("Últimos 3 dias", "Last 3 days")], [7, L("Última semana", "Last week")],
+      [14, L("Últimas 2 semanas", "Last 2 weeks")], [30, L("Último mês", "Last month")], [0, L("Qualquer data", "Any date")]];
     return `<div class="bloco-inv chamada"><div><h2>${L("Buscar novas vagas", "Search for new jobs")}</h2>
       <p style="margin-top:8px">${ultima} ${L("A busca usa os cargos-alvo do seu perfil:", "The search uses your profile's target roles:")}</p><div class="termos">${termos}</div>
+      <div class="filtros-busca">
+        <label class="grupo">${L("Publicadas", "Posted")}<select id="fb-dias">${periodo.map(([v, n]) => `<option value="${v}" ${v === dias ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <div class="grupo">${L("Modelo de trabalho", "Work model")}<div class="opcoes">${Object.keys(MODELOS).map((k) =>
+          `<label class="opcao"><input type="checkbox" name="fb-modelo" value="${k}" ${mods.includes(k) ? "checked" : ""}><span>${nomeModelo(k)}</span></label>`).join("")}</div></div>
+        <div class="grupo">${L("Empresas de fora", "Foreign companies")}<div class="opcoes"><label class="opcao"><input type="checkbox" id="fb-intl" ${p.aceita_internacional !== false ? "checked" : ""}><span>${L("Incluir remotas internacionais", "Include international remote")}</span></label></div></div>
+      </div>
       ${msg ? `<p class="aviso-fim">${esc(msg)}</p>` : ""}</div>
       <button class="btn btn-primario btn-grande" data-acao="buscar">${icone.busca}${L("Buscar vagas", "Search jobs")}</button></div>`;
   }
@@ -520,7 +596,15 @@ function htmlChamada() {
 
 async function iniciarBusca() {
   try {
-    const r = await api("/api/buscas", { metodo: "POST", corpo: { lingua: EN() ? "en" : "pt" } });
+    const corpo = { lingua: EN() ? "en" : "pt" };
+    if ($("#fb-dias")) {  // filtros escolhidos no bloco de busca (ficam salvos no perfil)
+      corpo.max_dias = Number($("#fb-dias").value);
+      corpo.modelos = $$("input[name=fb-modelo]:checked").map((i) => i.value);
+      corpo.aceita_internacional = $("#fb-intl").checked;
+      if (!corpo.modelos.length) return toast(L("Escolha pelo menos um modelo de trabalho.", "Choose at least one work model."), true);
+      Object.assign(S.perfil, { max_dias: corpo.max_dias, modelos: corpo.modelos, aceita_internacional: corpo.aceita_internacional });
+    }
+    const r = await api("/api/buscas", { metodo: "POST", corpo });
     S.busca = await api(`/api/buscas/${r.id}`);
     desenharChamada();
     acompanharBusca();
@@ -547,13 +631,13 @@ function desenharChamada() {
   if (!z) return;
   z.innerHTML = htmlChamada();
   const b = $("[data-acao=buscar]", z);
-  if (b) b.onclick = () => { b.disabled = true; iniciarBusca(); };
+  if (b) b.onclick = async () => { b.disabled = true; await iniciarBusca(); if (b.isConnected) b.disabled = false; };
 }
 
 async function carregarVagas() {
   S.vagas = await api("/api/vagas");
   const n = S.vagas.filter((v) => v.status === "Encontrada").length;
-  $("#cont-vagas").textContent = n ? String(n) : "";
+  $$(".cont-vagas").forEach((el) => (el.textContent = n ? String(n) : ""));
 }
 
 function desenharFiltroFontes() {
@@ -577,6 +661,7 @@ async function paginaVagas() {
       <select class="entrada" id="f-lista" aria-label="${L("Quais vagas", "Which jobs")}"><option value="todas">${L("Novas e salvas", "New and saved")}</option><option value="Encontrada">${L("Só as novas", "New only")}</option><option value="Salva">${L("Só as salvas", "Saved only")}</option></select>
       <select class="entrada" id="f-fonte" aria-label="${L("Fonte", "Source")}"></select>
       <select class="entrada" id="f-minimo" aria-label="${L("Match mínimo", "Minimum match")}"><option value="0">${L("Qualquer match", "Any match")}</option><option value="50">${L("Match a partir de 50%", "Match from 50%")}</option><option value="65">${L("A partir de 65%", "From 65%")}</option><option value="80">${L("A partir de 80%", "From 80%")}</option></select>
+      <select class="entrada" id="f-idade" aria-label="${L("Publicadas", "Posted")}"><option value="0">${L("Qualquer data", "Any date")}</option><option value="1">${L("Últimas 24 horas", "Last 24 hours")}</option><option value="3">${L("Últimos 3 dias", "Last 3 days")}</option><option value="7">${L("Última semana", "Last week")}</option><option value="14">${L("Últimas 2 semanas", "Last 2 weeks")}</option></select>
       <select class="entrada" id="f-ordem" aria-label="${L("Ordenar", "Sort")}"><option value="prioridade">${L("Mais vale a pena", "Most worth it")}</option><option value="indice">${L("Maior match", "Highest match")}</option><option value="recentes">${L("Mais recentes", "Most recent")}</option></select>
       <span class="conta" id="f-conta"></span>
     </div>
@@ -584,8 +669,9 @@ async function paginaVagas() {
   desenharChamada();
   desenharFiltroFontes();
   const F = S.filtros;
-  $("#f-lista").value = F.lista; $("#f-minimo").value = String(F.minimo); $("#f-ordem").value = F.ordem;
-  ["lista", "fonte", "minimo", "ordem"].forEach((k) => ($(`#f-${k}`).onchange = (e) => { F[k] = k === "minimo" ? Number(e.target.value) : e.target.value; desenharResultados(); }));
+  $("#f-lista").value = F.lista; $("#f-minimo").value = String(F.minimo); $("#f-idade").value = String(F.idade); $("#f-ordem").value = F.ordem;
+  ["lista", "fonte", "minimo", "idade", "ordem"].forEach((k) => ($(`#f-${k}`).onchange = (e) => {
+    F[k] = ["minimo", "idade"].includes(k) ? Number(e.target.value) : e.target.value; desenharResultados(); }));
   desenharResultados();
   acompanharBusca();
 }
@@ -597,6 +683,7 @@ function desenharResultados() {
   let lista = S.vagas.filter((v) => (F.lista === "todas" ? ["Encontrada", "Salva"].includes(v.status) : v.status === F.lista));
   if (F.fonte) lista = lista.filter((v) => v.fonte === F.fonte);
   lista = lista.filter((v) => v.indice >= F.minimo);
+  if (F.idade) lista = lista.filter((v) => !v.publicado_em || (Date.now() - new Date(v.publicado_em)) / 36e5 <= F.idade * 24);
   if (F.ordem === "indice") lista.sort((a, b) => b.indice - a.indice);
   if (F.ordem === "recentes") lista.sort((a, b) => (b.publicado_em || b.criado_em).localeCompare(a.publicado_em || a.criado_em));
   $("#f-conta").textContent = lista.length ? (lista.length === 1 ? L("1 vaga", "1 job") : L(`${lista.length} vagas`, `${lista.length} jobs`)) : "";
@@ -607,7 +694,10 @@ function desenharResultados() {
         : L("Mude os filtros ou faça uma nova busca.", "Change the filters or run a new search.")}</p></div>`;
     return;
   }
-  caixa.innerHTML = lista.map(cartaoVaga).join("");
+  caixa.innerHTML = lista.map(cartaoVaga).join("") + `<p class="creditos-fontes">${L("Fontes das vagas:", "Job sources:")} LinkedIn, Gupy,
+    <a href="https://www.adzuna.com.br" target="_blank" rel="noopener">Jobs by Adzuna</a>, <a href="https://jooble.org" target="_blank" rel="noopener">Jooble</a>,
+    <a href="https://remotive.com" target="_blank" rel="noopener">Remotive</a>, <a href="https://jobicy.com" target="_blank" rel="noopener">Jobicy</a>,
+    ${L("páginas de carreira (Greenhouse, Ashby, Lever)", "career pages (Greenhouse, Ashby, Lever)")}. ${L("Confirme os detalhes no anúncio original.", "Confirm the details in the original ad.")}</p>`;
 }
 
 function cartaoVaga(v) {
@@ -637,7 +727,9 @@ function cartaoVaga(v) {
         ${v.candidatos != null ? `<span class="meta">${icone.pessoas}${v.candidatos} ${L("candidatos", "applicants")}</span>` : ""}
         ${relTempo(v.publicado_em) ? `<span class="meta">${icone.relogio}${relTempo(v.publicado_em)}</span>` : ""}
         ${a.ia ? "" : `<span class="meta rapida">${L("Análise rápida", "Quick analysis")}</span>`}
+        ${a.alerta ? `<span class="meta golpe">${L("Atenção", "Caution")}</span>` : ""}
       </div>
+      ${a.alerta ? `<p class="alerta-golpe">${esc(a.alerta)} ${L("Nunca pague para se candidatar.", "Never pay to apply.")}</p>` : ""}
       ${a.resumo_vaga ? `<p class="resumo-vaga">${esc(a.resumo_vaga)}</p>` : ""}
       ${a.encaixe ? `<p class="encaixe">${esc(a.encaixe)}</p>` : ""}
       <div class="forca">

@@ -77,7 +77,7 @@ def test_cabecalhos_de_seguranca():
     r = cli.get("/")
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
     assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff"
-    assert cli.get("/privacidade").status_code == 200
+    assert cli.get("/privacidade").status_code == 200 and cli.get("/termos").status_code == 200
 
 
 def test_login_google_de_ponta_a_ponta(monkeypatch):
