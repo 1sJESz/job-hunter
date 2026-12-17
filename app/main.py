@@ -34,7 +34,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Encontrada", "Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada", "Descartada"]
 FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 
-app = FastAPI(title="Job Hunter", version="2.3.0")
+app = FastAPI(title="Job Hunter", version="2.4.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
 limpar_expirados(forcar=True)  # ao ligar o servidor, já apaga convidados e sessões vencidos

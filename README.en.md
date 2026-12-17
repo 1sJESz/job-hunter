@@ -1,12 +1,30 @@
-# Job Hunter
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/img/banner_job_hunter_light.png">
+  <img alt="Job Hunter: upload your résumé, the AI hunts the jobs" src="docs/img/banner_job_hunter_dark.png" width="100%">
+</picture>
 
-[Versão em português](README.md)
+<p align="center">
+  <a href="https://job-hunter-s16e.onrender.com"><img alt="Open the live app" src="https://img.shields.io/badge/live%20app-job--hunter-E08A76?style=for-the-badge&labelColor=302A24"></a>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-8F86D6?style=for-the-badge&logo=python&logoColor=E4E4DE&labelColor=302A24">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-API-8F86D6?style=for-the-badge&logo=fastapi&logoColor=E4E4DE&labelColor=302A24">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Neon-8F86D6?style=for-the-badge&logo=postgresql&logoColor=E4E4DE&labelColor=302A24">
+  <img alt="Gemini" src="https://img.shields.io/badge/IA-Gemini-E2CFA2?style=for-the-badge&logo=googlegemini&logoColor=302A24&labelColor=302A24">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-40%20passing-E2CFA2?style=for-the-badge&labelColor=302A24">
+  <img alt="MIT" src="https://img.shields.io/badge/license-MIT-E4E4DE?style=for-the-badge&labelColor=302A24">
+</p>
 
-**You upload your résumé. The AI hunts the jobs.** Job Hunter reads the résumé, builds a professional profile, searches real openings on Gupy, LinkedIn and remote-job boards, and explains, job by job, where the candidate is strong, what is missing and how likely they are to stand out.
+<p align="center">
+  <a href="https://job-hunter-s16e.onrender.com"><b>Open the app</b></a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#sources">Sources</a> ·
+  <a href="README.md">Português</a>
+</p>
 
-<!-- LINK_SITE -->
+**You upload your résumé. The AI hunts the jobs.** Job Hunter reads the résumé, builds a professional profile, searches real openings on LinkedIn, Indeed, Gupy, Google Jobs and company career pages, and explains, job by job, where the candidate is strong, what is missing and how likely they are to stand out.
 
-![Home page](docs/img/site_inicio.png)
+> Live at **[job-hunter-s16e.onrender.com](https://job-hunter-s16e.onrender.com)**. It works without sign-up; guest data is deleted after 24 hours. On the free plan, the first visit after some idle time takes about a minute.
+
+![Jobs found, with the match index and the AI analysis](docs/img/app_vagas.png)
 
 ## How it works
 
@@ -15,7 +33,9 @@
 3. **Get analysed jobs.** For each one: a two-sentence summary, strengths and gaps, requirements met or not with evidence from the résumé, keywords worth adding, a 0–100 match score with the full breakdown and a 1–5 "stand-out chance".
 4. **Decide and track.** Save, generate an AI cover message, move cards on the board and export everything to Excel.
 
-![Jobs found](docs/img/app_vagas.png)
+| Job detail: requirements and how the match was computed | Applications board |
+|---|---|
+| ![Detail](docs/img/app_vaga_detalhe.png) | ![Board](docs/img/app_quadro.png) |
 
 **Dark and light mode, in Portuguese and English.** The site follows the device theme and language and remembers your choice; in English, the AI also writes the profile, analyses and messages in English.
 
@@ -23,7 +43,7 @@
 
 ## Sources
 
-Gupy and LinkedIn public pages (Brazil), Remotive and Jobicy (remote, filtered to roles open to Brazil), plus Adzuna and Jooble with free keys. Results are merged, de-duplicated, filtered by work model and city, and only the best go to the AI.
+LinkedIn (main source, public job pages), Indeed (through an Apify actor, `APIFY_TOKEN`), Gupy, company career pages (Greenhouse, Ashby, Lever), Google Jobs (SerpAPI, with scam warnings), Remotive and Jobicy (remote, filtered to roles open to Brazil), plus Adzuna and Jooble with free keys. Results are merged, de-duplicated, filtered by work model and city, and only the best go to the AI.
 
 ## Accounts, privacy and security
 

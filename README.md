@@ -1,12 +1,31 @@
-# Job Hunter
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/img/banner_job_hunter_light.png">
+  <img alt="Job Hunter: você envia o currículo, a IA caça as vagas" src="docs/img/banner_job_hunter_dark.png" width="100%">
+</picture>
 
-[English version](README.en.md)
+<p align="center">
+  <a href="https://job-hunter-s16e.onrender.com"><img alt="Abrir o site" src="https://img.shields.io/badge/site%20no%20ar-job--hunter-E08A76?style=for-the-badge&labelColor=302A24"></a>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-8F86D6?style=for-the-badge&logo=python&logoColor=E4E4DE&labelColor=302A24">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-API-8F86D6?style=for-the-badge&logo=fastapi&logoColor=E4E4DE&labelColor=302A24">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Neon-8F86D6?style=for-the-badge&logo=postgresql&logoColor=E4E4DE&labelColor=302A24">
+  <img alt="Gemini" src="https://img.shields.io/badge/IA-Gemini-E2CFA2?style=for-the-badge&logo=googlegemini&logoColor=302A24&labelColor=302A24">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-40%20passando-E2CFA2?style=for-the-badge&labelColor=302A24">
+  <img alt="MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-E4E4DE?style=for-the-badge&labelColor=302A24">
+</p>
 
-**Você envia o currículo. A IA caça as vagas.** O Job Hunter lê o currículo, monta o perfil profissional, procura vagas reais na Gupy, no LinkedIn e em sites de trabalho remoto e explica, vaga por vaga, onde a pessoa é forte, o que falta e qual a chance de se destacar.
+<p align="center">
+  <a href="https://job-hunter-s16e.onrender.com"><b>Abrir o site</b></a> ·
+  <a href="#como-funciona-para-quem-usa">Como funciona</a> ·
+  <a href="#onde-a-busca-procura">Fontes</a> ·
+  <a href="#como-mexer-no-código">Como mexer</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-<!-- LINK_SITE -->
+**Você envia o currículo. A IA caça as vagas.** O Job Hunter lê o currículo, monta o perfil profissional, procura vagas reais no LinkedIn, no Indeed, na Gupy, no Google Vagas e em páginas de carreira, e explica, vaga por vaga, onde a pessoa é forte, o que falta e qual a chance de se destacar.
 
-![Página inicial](docs/img/site_inicio.png)
+> No ar em **[job-hunter-s16e.onrender.com](https://job-hunter-s16e.onrender.com)**. Dá para usar sem cadastro; os dados de quem não cria conta são apagados em 24 horas. No plano grátis, o primeiro acesso depois de um tempo parado leva cerca de 1 minuto.
+
+![Vagas encontradas, com o índice de match e a análise da IA](docs/img/app_vagas.png)
 
 ## Como funciona para quem usa
 
@@ -15,11 +34,21 @@
 3. **Recebe as vagas já analisadas.** Para cada uma: resumo da vaga em duas frases, pontos fortes e pontos de atenção, requisitos atendidos ou não com a evidência do currículo, palavras-chave para o currículo, índice de match de 0 a 100 com a conta aberta e chance de destaque de 1 a 5.
 4. **Decide e acompanha.** Salva a vaga, gera a mensagem de candidatura com IA, move no quadro (salvas, candidatadas, entrevista, proposta, encerradas) e exporta tudo para o Excel.
 
-![Vagas encontradas](docs/img/app_vagas.png)
-
-| Detalhe de uma vaga | No celular |
+| Filtros antes da busca | Detalhe: requisitos e como o match foi calculado |
 |---|---|
-| ![Detalhe](docs/img/app_vaga_detalhe.png) | ![Celular](docs/img/app_celular.png) |
+| ![Filtros](docs/img/app_busca.png) | ![Detalhe](docs/img/app_vaga_detalhe.png) |
+
+| Candidaturas em quadro | Painel | No celular |
+|---|---|---|
+| ![Quadro](docs/img/app_quadro.png) | ![Painel](docs/img/app_painel.png) | ![Celular](docs/img/app_celular.png) |
+
+**Menu no topo e gaveta de vidro fosco:** a lateral aparece quando o mouse chega na borda esquerda, com a foto da pessoa, o uso de IA do dia e a conta. **Alerta de golpe:** a IA e uma checagem automática marcam anúncios que pedem taxa, Pix ou contato só por WhatsApp.
+
+| Gaveta lateral | Alerta de golpe |
+|---|---|
+| ![Gaveta](docs/img/app_gaveta.png) | ![Golpe](docs/img/app_golpe.png) |
+
+<sub>As imagens usam um currículo e vagas de exemplo, com empresas fictícias.</sub>
 
 **Modo noturno e diurno, em português e inglês.** O site abre no tema e no idioma do aparelho e lembra a escolha. Com o idioma em inglês, a IA também escreve o perfil, as análises e as mensagens em inglês.
 
