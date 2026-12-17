@@ -175,8 +175,9 @@ def chamar_ia(nome: str, prompt: str) -> str:
         try:
             return _gemini(prompt, chave, modelo(nome))
         except urllib.error.HTTPError as e:
-            if e.code in (429, 503) and GEMINI_RESERVA and GEMINI_RESERVA != modelo(nome):
-                return _gemini(prompt, chave, GEMINI_RESERVA)  # cota do modelo principal acabou: usa o reserva
+            if e.code in (404, 429, 503) and GEMINI_RESERVA and GEMINI_RESERVA != modelo(nome):
+                _registrar_erro_ia(e)
+                return _gemini(prompt, chave, GEMINI_RESERVA)  # modelo indisponível ou cota acabou: usa o reserva
             raise
     if nome in URLS_OPENAI:
         r = _post_json(URLS_OPENAI[nome], {"model": modelo(nome), "temperature": 0.2,
@@ -191,9 +192,30 @@ def chamar_ia(nome: str, prompt: str) -> str:
     return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
 
 
+ULTIMO_ERRO_IA = {"quando": "", "detalhe": ""}  # diagnóstico sem segredos, mostrado em /api/health
+
+
+def _registrar_erro_ia(erro: Exception):
+    from datetime import datetime, timezone
+    detalhe = type(erro).__name__
+    if isinstance(erro, urllib.error.HTTPError):
+        try:
+            corpo = erro.read().decode("utf-8", "replace")
+            msg = json.loads(corpo).get("error", {}).get("message", corpo)
+        except Exception:
+            msg = ""
+        detalhe = f"HTTP {erro.code}: {str(msg)[:300]}"
+    ULTIMO_ERRO_IA.update(quando=datetime.now(timezone.utc).isoformat(timespec="seconds"), detalhe=detalhe)
+    print(f"[job-hunter] falha na IA ({provedor()}): {detalhe}", flush=True)
+
+
 def ia_json(prompt: str) -> tuple[dict, str]:
     nome = provedor()
-    return _json_da_resposta(chamar_ia(nome, prompt)), f"IA · {nome} ({modelo(nome)})"
+    try:
+        return _json_da_resposta(chamar_ia(nome, prompt)), f"IA · {nome} ({modelo(nome)})"
+    except Exception as erro:
+        _registrar_erro_ia(erro)
+        raise
 
 
 # ---------------------------------------------------------------- 1. perfil a partir do currículo

@@ -435,7 +435,8 @@ def painel(u=Depends(usuario_atual)):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "job-hunter", "versao": app.version, "ia": provedor() or "nenhuma",
+    from app.analise import ULTIMO_ERRO_IA
+    return {"ok": True, "app": "job-hunter", "versao": app.version, "ia": provedor() or "nenhuma", "ia_ultimo_erro": ULTIMO_ERRO_IA,
             "banco": "postgres" if PG else "sqlite", "fontes": [f["id"] for f in F.fontes_disponiveis() if f["ativa"]]}
 
 
