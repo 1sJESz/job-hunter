@@ -4,6 +4,8 @@
 
 Aplicativo web multiusuário para gerenciar a busca de emprego, mais um agente de IA que roda todo dia sozinho e cuida da busca de emprego de ponta a ponta. Ele encontra vagas em vários sites e em posts de recrutadores, descarta duplicadas e golpes, dá duas notas para cada vaga e se candidata dentro de um limite diário. No fim, atualiza uma planilha e um painel e lê o e-mail para registrar respostas e próximas etapas.
 
+**Demonstração online:** https://1sjesz.github.io/job-hunter/ (modo demonstração, com dados fictícios salvos só no seu navegador)
+
 Criei este projeto para a minha própria busca de emprego, como analista de qualidade e dados, e o usei de verdade por quase um mês.
 
 ![Painel do aplicativo](docs/img/app_painel.png)

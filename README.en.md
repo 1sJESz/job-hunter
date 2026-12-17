@@ -4,6 +4,8 @@
 
 An AI agent that runs every day on its own and handles the job search end to end. It finds openings across job boards and recruiter posts, drops duplicates and scams, gives each job two scores and applies within a daily limit. At the end it updates a spreadsheet and a dashboard, and reads the inbox to log replies and next steps.
 
+**Live demo:** https://1sjesz.github.io/job-hunter/ (demo mode, fictitious data stored only in your browser)
+
 I built it for my own job search, as a quality and data analyst, and used it for real for almost a month.
 
 ![App dashboard](docs/img/app_painel.png)
