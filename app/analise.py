@@ -105,14 +105,14 @@ def termos_no_texto(texto: str) -> list[str]:
 # que JOBHUNTER_IA indicar (gemini, groq, openrouter, anthropic).
 
 PROVEDORES = {
-    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-2.5-flash"),
+    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-4-hydrogen"),
     "groq": ("GROQ_API_KEY", "GROQ_MODEL", "llama-3.3-70b-versatile"),
     "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free"),
     "anthropic": ("ANTHROPIC_API_KEY", "JOBHUNTER_MODEL", "claude-sonnet-5-5"),
 }
 URLS_OPENAI = {"groq": "https://api.groq.com/openai/v1/chat/completions",
                "openrouter": "https://openrouter.ai/api/v1/chat/completions"}
-GEMINI_RESERVA = os.environ.get("GEMINI_MODEL_RESERVA", "gemini-2.5-flash-lite")
+GEMINI_RESERVA = os.environ.get("GEMINI_MODEL_RESERVA", "gemini-3.5-flash-lite")
 
 
 def provedor() -> str | None:

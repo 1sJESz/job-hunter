@@ -16,8 +16,8 @@ services:
       - key: DATABASE_URL            # Postgres grátis do Neon, para os dados não sumirem
         sync: false
       - key: GEMINI_MODEL
-        value: "gemini-2.5-flash"
+        value: "gemini-4-hydrogen"
       - key: GEMINI_MODEL_RESERVA    # usado quando a cota do modelo principal acaba
-        value: "gemini-2.5-flash-lite"
+        value: "gemini-3.5-flash-lite"
       - key: JOBHUNTER_LIMITE_IA_DIA # chamadas de IA por conta por dia
         value: "25"

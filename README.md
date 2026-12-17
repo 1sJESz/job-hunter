@@ -50,6 +50,7 @@ O servidor usa o primeiro provedor que encontrar configurado:
 - **Gasto controlado:** as vagas vão para a IA em lotes de 5 e cada conta tem um limite diário de chamadas. Se a cota do Gemini acabar, o servidor troca para o modelo reserva.
 - **Sem IA, continua funcionando:** a análise por palavras-chave responde no mesmo formato, e a tela avisa qual análise foi usada.
 - **Notas em código:** a IA dá as notas parciais e o índice final sai sempre de `scoring/scoring.py`, com pesos fixos e auditáveis.
+- **Privacidade:** na camada grátis do Gemini, o Google pode usar o conteúdo enviado (currículo e vagas) para melhorar os produtos dele. Para dados reais de outras pessoas, use a camada paga ou outro provedor.
 
 ## Colocar online de graça
 
