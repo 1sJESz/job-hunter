@@ -18,6 +18,7 @@
   <a href="#como-funciona-para-quem-usa">Como funciona</a> ·
   <a href="#onde-a-busca-procura">Fontes</a> ·
   <a href="#como-mexer-no-código">Como mexer</a> ·
+  <a href="#como-usar-o-agente">Prompt do agente</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -167,6 +168,8 @@ Antes do site, o Job Hunter foi um agente de IA agendado no Claude que fez a min
 Mais em [docs/metricas.md](docs/metricas.md).
 
 ## Como usar o agente
+
+> **Faça o seu.** O prompt em [`prompts/prompt_maquina_candidaturas.md`](prompts/prompt_maquina_candidaturas.md) é o agente que fazia a minha busca de vagas todo dia, como tarefa agendada dentro do próprio Claude. Ele está sem os meus dados: troque os campos entre chaves pelos seus, ajuste os cargos, os filtros e as regras ao seu perfil, e adapte à sua realidade. O melhor caçador de vagas é o que conhece a sua história.
 
 1. Copie `config.example.env` para `.env` e preencha (planilha, pasta do Drive, currículos, cidade).
 2. Gere o seu prompt: `python prompts/preencher_prompt.py .env prompts/prompt_maquina_candidaturas.md > meu_prompt.md`.
