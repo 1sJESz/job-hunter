@@ -50,7 +50,30 @@ O servidor usa o primeiro provedor que encontrar configurado:
 - **Gasto controlado:** as vagas vão para a IA em lotes de 5 e cada conta tem um limite diário de chamadas. Se a cota do Gemini acabar, o servidor troca para o modelo reserva.
 - **Sem IA, continua funcionando:** a análise por palavras-chave responde no mesmo formato, e a tela avisa qual análise foi usada.
 - **Notas em código:** a IA dá as notas parciais e o índice final sai sempre de `scoring/scoring.py`, com pesos fixos e auditáveis.
-- **Privacidade:** na camada grátis do Gemini, o Google pode usar o conteúdo enviado (currículo e vagas) para melhorar os produtos dele. Para dados reais de outras pessoas, use a camada paga ou outro provedor.
+- **Privacidade:** na camada grátis do Gemini, o Google pode usar o conteúdo enviado (currículo e vagas) para melhorar os produtos dele. Por isso o app tira e-mail, telefone, CPF, CEP e links do currículo antes de salvar ou enviar.
+
+## Contas, privacidade e segurança
+
+- **Sem cadastro:** dá para usar tudo sem criar conta. Os dados ficam ligados ao navegador e são apagados depois de 7 dias sem uso; a qualquer momento a pessoa cria a conta e leva perfil e vagas junto.
+- **Login com Google e LinkedIn** (OAuth 2.0 / OpenID Connect), além de e-mail e senha.
+- **Currículo anonimizado:** e-mail, telefone, CPF, CEP e links saem do texto antes de salvar ou de ir para a IA.
+- **Controle dos dados:** baixar tudo em JSON, apagar só o currículo ou apagar a conta inteira, com confirmação.
+- **Proteções:** senha com PBKDF2 e sal, 5 tentativas erradas travam o login por 15 minutos, sessão expira em 30 dias, limite de acessos sem conta por IP, cabeçalhos de segurança (CSP, HSTS, X-Frame-Options) e isolamento entre contas testado.
+- Aviso de privacidade em `/privacidade`.
+
+### Ativar o login com Google
+
+1. Em console.cloud.google.com, crie um projeto e configure a *Tela de consentimento OAuth* (tipo Externo, escopos `openid`, `email` e `profile`). Publique o app para que qualquer pessoa consiga entrar.
+2. Em *Credenciais*, crie um *ID do cliente OAuth* do tipo *Aplicativo da Web* com o URI de redirecionamento `https://SEU-SITE/api/auth/google/retorno`.
+3. No Render, defina `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` e `JOBHUNTER_URL_BASE` (`https://SEU-SITE`).
+
+### Ativar o login com LinkedIn
+
+1. Em linkedin.com/developers/apps, crie um app (o LinkedIn exige associar uma página de empresa) e adicione o produto *Sign In with LinkedIn using OpenID Connect*.
+2. Na aba *Auth*, cadastre a URL de redirecionamento `https://SEU-SITE/api/auth/linkedin/retorno`.
+3. No Render, defina `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`.
+
+Os botões só aparecem quando as chaves estão configuradas.
 
 ## Colocar online de graça
 

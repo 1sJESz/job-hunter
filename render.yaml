@@ -21,3 +21,13 @@ services:
         value: "gemini-3.5-flash-lite"
       - key: JOBHUNTER_LIMITE_IA_DIA # chamadas de IA por conta por dia
         value: "25"
+      - key: JOBHUNTER_URL_BASE      # endereço do site, usado no login com Google e LinkedIn
+        sync: false
+      - key: GOOGLE_CLIENT_ID        # opcional: login com Google
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: LINKEDIN_CLIENT_ID      # opcional: login com LinkedIn
+        sync: false
+      - key: LINKEDIN_CLIENT_SECRET
+        sync: false

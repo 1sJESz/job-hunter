@@ -36,6 +36,26 @@ def extrair_texto_pdf(conteudo_base64: str) -> str:
     return "\n".join((p.extract_text() or "") for p in leitor.pages).strip()
 
 
+DADOS_PESSOAIS = [
+    ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
+    ("link", re.compile(r"(?:https?://|www\.)\S+|\b(?:linkedin|github|instagram|facebook)\.com/\S+", re.I)),
+    ("cpf", re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")),
+    ("cep", re.compile(r"\b\d{5}-\d{3}\b")),
+    ("telefone", re.compile(r"(?:\+?55[\s.-]?)?\(?\b\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}\b")),
+]
+MARCAS = {"email": "[e-mail]", "link": "[link]", "cpf": "[CPF]", "cep": "[CEP]", "telefone": "[telefone]"}
+
+
+def anonimizar(texto: str) -> tuple[str, dict]:
+    """Tira do currículo e-mail, links, CPF, CEP e telefone antes de guardar ou mandar para a IA."""
+    removidos = {}
+    for nome, padrao in DADOS_PESSOAIS:
+        texto, n = padrao.subn(MARCAS[nome], texto)
+        if n:
+            removidos[nome] = n
+    return texto, removidos
+
+
 def _json_da_resposta(texto: str) -> dict:
     inicio, fim = texto.find("{"), texto.rfind("}")
     if inicio < 0 or fim < 0:

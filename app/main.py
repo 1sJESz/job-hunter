@@ -11,67 +11,56 @@ motor de scoring/scoring.py calcula o índice de match e a chance de destaque.
 """
 from __future__ import annotations
 
-import hashlib
 import io
 import json
-import secrets
-from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import busca as B
+from app import contas
 from app import fontes as F
-from app.analise import analisar_lote, extrair_perfil, extrair_texto_pdf, gerar_carta, ia_disponivel, limpar, provedor
+from app.comum import DIAS_CONVIDADO, LINGUA, M, agora, usuario_atual
+from app.analise import anonimizar, analisar_lote, extrair_perfil, extrair_texto_pdf, gerar_carta, ia_disponivel, limpar, provedor
 from app.db import PG, conexao, iniciar_banco
 
 STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Encontrada", "Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada", "Descartada"]
 FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 
-app = FastAPI(title="Job Hunter", version="2.0.0")
+app = FastAPI(title="Job Hunter", version="2.2.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
+app.include_router(contas.rota)
 
-# idioma da resposta (pt ou en), enviado pelo site no cabeçalho X-Lang
-LINGUA: ContextVar[str] = ContextVar("lingua", default="pt")
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
 @app.middleware("http")
-async def definir_lingua(request: Request, call_next):
+async def lingua_e_seguranca(request: Request, call_next):
     LINGUA.set("en" if request.headers.get("x-lang", "").lower().startswith("en") else "pt")
-    return await call_next(request)
+    resp = await call_next(request)
+    resp.headers.setdefault("Content-Security-Policy", CSP)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.headers.get("x-forwarded-proto") == "https":
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 
-
-def M(pt: str, en: str) -> str:
-    return en if LINGUA.get() == "en" else pt
-
-
-def agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def hash_senha(senha: str, sal: str) -> str:
-    return hashlib.pbkdf2_hmac("sha256", senha.encode(), bytes.fromhex(sal), 200_000).hex()
 
 
 # ---------------------------------------------------------------- modelos
-
-class Cadastro(BaseModel):
-    email: str = Field(min_length=3, max_length=200)
-    nome: str = Field(min_length=1, max_length=120)
-    senha: str = Field(min_length=6, max_length=200)
-
-
-class Login(BaseModel):
-    email: str
-    senha: str
-
 
 class Idioma(BaseModel):
     idioma: str
@@ -120,65 +109,13 @@ class VagaPatch(BaseModel):
     observacoes: Optional[str] = None
 
 
-# ---------------------------------------------------------------- autenticação
-
-def usuario_atual(authorization: str = Header(default="")):
-    token = authorization.removeprefix("Bearer ").strip()
-    if not token:
-        raise HTTPException(401, M("Faça login", "Please sign in"))
-    with conexao() as con:
-        u = con.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?", (token,)).fetchone()
-    if not u:
-        raise HTTPException(401, M("Sua sessão expirou. Entre de novo.", "Your session expired. Please sign in again."))
-    return u
-
-
-def criar_sessao(con, user_id: int) -> str:
-    token = secrets.token_urlsafe(32)
-    con.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token, user_id, agora()))
-    return token
-
-
-@app.post("/api/auth/cadastro")
-def cadastro(dados: Cadastro):
-    email = dados.email.strip().lower()
-    if "@" not in email:
-        raise HTTPException(422, M("Informe um e-mail válido", "Enter a valid email"))
-    sal = secrets.token_hex(16)
-    with conexao() as con:
-        if con.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
-            raise HTTPException(409, M("Este e-mail já tem conta. Entre com sua senha.", "This email already has an account. Sign in with your password."))
-        cur = con.execute("INSERT INTO users (email, nome, senha_hash, sal, criado_em) VALUES (?, ?, ?, ?, ?)",
-                          (email, dados.nome.strip(), hash_senha(dados.senha, sal), sal, agora()))
-        uid = cur.lastrowid
-        con.execute("INSERT INTO perfis VALUES (?, ?)", (uid, json.dumps({"nome": dados.nome.strip()})))
-        token = criar_sessao(con, uid)
-    return {"token": token, "nome": dados.nome.strip(), "email": email}
-
-
-@app.post("/api/auth/login")
-def login(dados: Login):
-    with conexao() as con:
-        u = con.execute("SELECT * FROM users WHERE email = ?", (dados.email.strip().lower(),)).fetchone()
-        if not u or not secrets.compare_digest(u["senha_hash"], hash_senha(dados.senha, u["sal"])):
-            raise HTTPException(401, M("E-mail ou senha incorretos", "Wrong email or password"))
-        token = criar_sessao(con, u["id"])
-    return {"token": token, "nome": u["nome"], "email": u["email"]}
-
-
-@app.post("/api/auth/sair")
-def sair(authorization: str = Header(default="")):
-    with conexao() as con:
-        con.execute("DELETE FROM sessions WHERE token = ?", (authorization.removeprefix("Bearer ").strip(),))
-    return {"ok": True}
-
-
 @app.get("/api/me")
 def me(u=Depends(usuario_atual)):
     with conexao() as con:
         p = B.ler_perfil(con, u["id"])
         restantes = B.ia_restante(con, u["id"])
-    return {"nome": u["nome"], "email": u["email"], "tem_curriculo": bool(p.get("curriculo_texto")),
+    return {"nome": u["nome"], "email": "" if u["convidado"] else u["email"], "tem_curriculo": bool(p.get("curriculo_texto")),
+            "convidado": bool(u["convidado"]), "dias_convidado": DIAS_CONVIDADO, "entrada": u["provedor"],
             "ia": ia_disponivel(), "ia_restante_hoje": restantes, "limite_ia_dia": B.LIMITE_IA_DIA}
 
 
@@ -218,6 +155,7 @@ def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
             raise HTTPException(422, M("Não consegui ler esse PDF. Tente outro arquivo.", "Could not read this PDF. Try another file."))
     if len(texto) < 200:
         raise HTTPException(422, M("Não encontrei texto suficiente no currículo. Se o PDF for uma imagem escaneada, envie uma versão com texto.", "Not enough text found in the résumé. If the PDF is a scanned image, upload a text-based version."))
+    texto, removidos = anonimizar(texto)  # e-mail, telefone, CPF, CEP e links saem antes de guardar ou mandar para a IA
     with conexao() as con:
         atual = B.ler_perfil(con, u["id"])
         usar_ia = B.ia_restante(con, u["id"]) > 0
@@ -237,7 +175,9 @@ def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
     novo["nome"] = novo.get("nome") or atual.get("nome") or u["nome"]
     with conexao() as con:
         con.execute("INSERT OR REPLACE INTO perfis VALUES (?, ?)", (u["id"], json.dumps(novo, ensure_ascii=False)))
-    return perfil_publico(novo)
+    resposta = perfil_publico(novo)
+    resposta["removidos"] = removidos
+    return resposta
 
 
 @app.get("/api/fontes")
@@ -507,3 +447,8 @@ def landing():
 @app.get("/app")
 def aplicativo():
     return FileResponse(STATIC / "app.html")
+
+
+@app.get("/privacidade")
+def privacidade():
+    return FileResponse(STATIC / "privacidade.html")

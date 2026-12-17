@@ -53,6 +53,17 @@ CREATE TABLE IF NOT EXISTS buscas (
   atualizado_em TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_buscas_user ON buscas(user_id);
+CREATE TABLE IF NOT EXISTS tentativas_login (
+  chave TEXT NOT NULL,
+  em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tentativas ON tentativas_login(chave);
+CREATE TABLE IF NOT EXISTS oauth_estados (
+  estado TEXT PRIMARY KEY,
+  provedor TEXT NOT NULL,
+  convidado_id INTEGER,
+  criado_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS uso_ia (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   dia TEXT NOT NULL,
@@ -138,6 +149,21 @@ def conexao():
         con.close()
 
 
+# colunas acrescentadas depois da primeira versão (bancos antigos ganham na subida do app)
+COLUNAS_NOVAS = [
+    ("users", "convidado", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "provedor", "TEXT NOT NULL DEFAULT 'email'"),
+    ("users", "ultimo_acesso", "TEXT"),
+]
+
+
 def iniciar_banco():
     with conexao() as con:
         con.executescript(ESQUEMA)
+        for tabela, coluna, tipo in COLUNAS_NOVAS:
+            if PG:
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS {coluna} {tipo}")
+            else:
+                existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})")}
+                if coluna not in existentes:
+                    con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")

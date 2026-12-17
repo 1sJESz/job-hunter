@@ -83,10 +83,33 @@ const icone = {
   baixar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>',
   busca: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
 };
+const ICONE_SOCIAL = {
+  google: '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 01-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0012 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 010-4.6V6.6H1.3a12 12 0 000 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 001.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>',
+  linkedin: '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#0A66C2"/><path fill="#fff" d="M7 9.5H4.5V19H7V9.5zM5.8 5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM19.5 13.6c0-2.6-1.4-4.3-3.6-4.3-1.3 0-2.2.7-2.6 1.4V9.5h-2.4V19h2.5v-5c0-1.3.6-2.1 1.7-2.1s1.6.8 1.6 2.1v5h2.5l.3-5.4z"/></svg>',
+};
+let PROVEDORES = { google: false, linkedin: false };
+async function carregarProvedores() { try { PROVEDORES = await api("/api/auth/provedores"); } catch { /* sem login social */ } }
+function botoesSociais(comSessao = false) {
+  return Object.entries(PROVEDORES).filter(([, ativo]) => ativo).map(([nome]) => {
+    const rot = nome === "google" ? "Google" : "LinkedIn";
+    const url = `/api/auth/${nome}/inicio${comSessao && S.token ? "?sessao=" + encodeURIComponent(S.token) : ""}`;
+    return `<a class="btn btn-social" href="${url}">${ICONE_SOCIAL[nome]}${L("Continuar com", "Continue with")} ${rot}</a>`;
+  }).join("");
+}
+function faixaConvidado() {
+  if (!S.me?.convidado) return "";
+  return `<div class="faixa-convidado"><span>${L(`<b>Você está usando sem conta.</b> Seus dados são apagados depois de ${S.me.dias_convidado} dias sem uso.`,
+    `<b>You are using Job Hunter without an account.</b> Your data is deleted after ${S.me.dias_convidado} days without use.`)}</span>
+    <button class="btn btn-primario" data-acao="converter">${L("Criar conta e guardar", "Create account and keep it")}</button></div>`;
+}
 const alternadores = '<span class="alternadores"><button class="alt" data-alternar="lingua"></button><button class="alt" data-alternar="tema"></button></span>';
 const topoMovel = () => `<div class="topo-movel"><a class="marca" href="/"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
   <span style="display:flex;gap:6px;align-items:center">${alternadores}<button class="btn btn-fantasma" data-acao="sair">${L("Sair", "Sign out")}</button></span></div>`;
-function finalizarPagina() { JH.aplicarTextos(); JH.aplicarTema(); }
+function finalizarPagina() {
+  const pag = $("#conteudo .pagina");
+  if (pag && S.me?.convidado && !$(".faixa-convidado", pag)) pag.insertAdjacentHTML("afterbegin", faixaConvidado());
+  JH.aplicarTextos(); JH.aplicarTema();
+}
 
 /* ---------------- autenticação */
 let modoAuth = "cadastro";
@@ -104,6 +127,7 @@ function mostrarAuth(modo) {
   $("#btn-auth").textContent = c ? L("Criar conta", "Create account") : L("Entrar", "Sign in");
   $("input[name=senha]").autocomplete = c ? "new-password" : "current-password";
   $("#erro-auth").textContent = "";
+  $("#social").innerHTML = botoesSociais();
   document.title = (c ? L("Criar conta", "Create account") : L("Entrar", "Sign in")) + " | Job Hunter";
 }
 $("#aba-cadastro").onclick = () => { history.replaceState(null, "", "#cadastro"); mostrarAuth("cadastro"); };
@@ -135,6 +159,19 @@ $("#form-auth").onsubmit = async (e) => {
   }
 };
 
+async function entrarComoConvidado() {
+  const b = $("#btn-convidado");
+  if (b) b.disabled = true;
+  try {
+    const r = await api("/api/auth/convidado", { metodo: "POST" });
+    S.token = r.token;
+    guardar.set("jh_token", r.token);
+    await iniciarApp("perfil");
+  } catch (e) { $("#erro-auth").textContent = e.message; mostrarAuth(modoAuth); }
+  finally { if (b) b.disabled = false; }
+}
+$("#btn-convidado").onclick = entrarComoConvidado;
+
 function sairLocal() {
   S.token = null; S.me = null; S.perfil = null; S.vagas = [];
   clearInterval(S.timer);
@@ -143,6 +180,19 @@ function sairLocal() {
   mostrarAuth("entrar");
 }
 async function sair() {
+  if (S.me?.convidado) {
+    abrirDialogo(`<div class="dlg-in"><h2>${L("Sair sem conta", "Leave without an account")}</h2>
+      <p>${L("Sem conta, ao sair você perde o acesso a este perfil e às vagas. Crie uma conta para guardar, ou saia apagando tudo agora.",
+        "Without an account, leaving means losing access to this profile and jobs. Create an account to keep them, or leave and delete everything now.")}</p>
+      <div class="dlg-acoes"><button class="btn btn-fantasma" data-fechar>${L("Cancelar", "Cancel")}</button>
+        <button class="btn btn-perigo btn-sec" id="sair-apagar">${L("Sair e apagar meus dados", "Leave and delete my data")}</button>
+        <button class="btn btn-primario" data-acao="converter">${L("Criar conta", "Create account")}</button></div></div>`);
+    $("#sair-apagar").onclick = async () => {
+      try { await api("/api/conta", { metodo: "DELETE", corpo: { confirmar: true } }); } catch { /* já apagado */ }
+      $("#dlg").close(); sairLocal(); toast(L("Seus dados foram apagados.", "Your data was deleted."));
+    };
+    return;
+  }
   try { await api("/api/auth/sair", { metodo: "POST" }); } catch { /* já saiu */ }
   sairLocal();
 }
@@ -162,7 +212,7 @@ function desenharUso() {
 }
 async function carregarMe() {
   S.me = await api("/api/me");
-  $("#quem-nome").textContent = S.me.nome;
+  $("#quem-nome").textContent = S.me.convidado ? L("Sem conta", "No account") : S.me.nome;
   desenharUso();
 }
 
@@ -171,6 +221,7 @@ async function iniciarApp(rotaInicial) {
   $("#tela-auth").hidden = true;
   $("#tela-app").hidden = false;
   try { S.fontes = await api("/api/fontes"); } catch { S.fontes = []; }
+  await carregarProvedores();
   const destino = rotaInicial || (S.me.tem_curriculo ? (location.hash.slice(1) || "vagas") : "perfil");
   if (location.hash.slice(1) !== destino) history.replaceState(null, "", "#" + destino);
   await rotear();
@@ -194,7 +245,30 @@ window.addEventListener("hashchange", () => {
   if (!S.token) return mostrarAuth(h === "entrar" ? "entrar" : "cadastro");
   rotear();
 });
-document.addEventListener("click", (e) => { if (e.target.closest("[data-acao=sair]")) sair(); });
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-acao=sair]")) sair();
+  if (e.target.closest("[data-acao=converter]")) dialogoConverter();
+});
+
+function dialogoConverter() {
+  abrirDialogo(`<form class="dlg-in" id="form-converter"><h2>${L("Criar conta e guardar", "Create account and keep it")}</h2>
+    <p class="apoio">${L("Seu perfil, currículo e vagas vão para a conta nova.", "Your profile, résumé and jobs move to the new account.")}</p>
+    <div class="social">${botoesSociais(true)}</div>
+    ${Object.values(PROVEDORES).some(Boolean) ? `<div class="ou"><span>${L("ou com e-mail", "or with email")}</span></div>` : ""}
+    <label class="campo"><span>${L("Seu nome", "Your name")}</span><input class="entrada" name="nome" autocomplete="name" required></label>
+    <label class="campo"><span>E-mail</span><input class="entrada" name="email" type="email" autocomplete="email" required></label>
+    <label class="campo"><span>${L("Senha", "Password")}</span><small>${L("mínimo de 6 caracteres", "at least 6 characters")}</small><input class="entrada" name="senha" type="password" autocomplete="new-password" minlength="6" required></label>
+    <p class="erro-form" id="erro-conv"></p>
+    <div class="dlg-acoes"><button type="button" class="btn btn-fantasma" data-fechar>${L("Agora não", "Not now")}</button><button class="btn btn-primario" type="submit">${L("Criar conta", "Create account")}</button></div></form>`);
+  $("#form-converter").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api("/api/auth/converter", { metodo: "POST", corpo: { nome: f.nome.value.trim(), email: f.email.value.trim(), senha: f.senha.value } });
+      $("#dlg").close(); await carregarMe(); toast(L("Conta criada. Seus dados estão guardados.", "Account created. Your data is saved.")); rotear();
+    } catch (err) { $("#erro-conv").textContent = err.message; }
+  };
+}
 document.addEventListener("jh:lingua", () => {
   if (!$("#tela-auth").hidden) return mostrarAuth(modoAuth);
   if (S.token && S.me) { desenharUso(); rotear(); }
@@ -258,6 +332,7 @@ async function enviarCurriculo(arq) {
     });
     const novo = !S.me.tem_curriculo;
     S.perfil = await api("/api/curriculo", { metodo: "POST", corpo });
+    S.removidos = S.perfil.removidos || {};
     await carregarMe();
     S.perfilNovo = novo;
     toast(L("Perfil montado a partir do seu currículo.", "Profile built from your résumé."));
@@ -297,6 +372,7 @@ async function paginaPerfil(usarCache = false) {
     <div class="card secao"><div class="arquivo"><div><b>${esc(p.curriculo_nome || L("Currículo", "Résumé"))}</b><br>
       <span>${L(`${p.curriculo_caracteres.toLocaleString(LOC())} caracteres lidos`, `${p.curriculo_caracteres.toLocaleString(LOC())} characters read`)}${p.atualizado_em ? L(", atualizado em ", ", updated on ") + new Date(p.atualizado_em).toLocaleDateString(LOC()) : ""}</span></div>
       <label class="btn btn-sec">${L("Trocar currículo", "Replace résumé")}<input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr"></label></div>
+      ${S.removidos && Object.keys(S.removidos).length ? `<p class="aviso-anon">${L("Para sua privacidade, removemos do texto salvo:", "For your privacy, we removed from the saved text:")} ${Object.entries(S.removidos).map(([k, n]) => `${n} ${L({ email: "e-mail", telefone: "telefone", cpf: "CPF", cep: "CEP", link: "link" }[k], { email: "email", telefone: "phone", cpf: "CPF", cep: "postcode", link: "link" }[k])}`).join(", ")}.</p>` : ""}
       <div id="area-cv" style="margin-top:12px"></div></div>
 
     <form id="form-perfil">
@@ -327,11 +403,22 @@ async function paginaPerfil(usarCache = false) {
         <div class="campo inteiro"><span>${L("Onde buscar", "Where to search")}</span><div class="opcoes">${fontesHtml}</div></div>
       </div></div>
 
+    <div class="card secao"><h2>${L("Privacidade e dados", "Privacy and data")}</h2>
+      <p class="apoio">${L("O currículo é salvo sem e-mail, telefone, CPF, CEP e links. A análise usa a IA do Google (Gemini).", "Your résumé is saved without email, phone, CPF, postcode or links. The analysis uses Google's AI (Gemini).")} <a href="/privacidade" target="_blank" rel="noopener">${L("Ver aviso de privacidade", "Read the privacy notice")}</a></p>
+      <div class="privacidade-acoes">
+        <button type="button" class="btn btn-sec" data-acao="exportar-dados">${icone.baixar}${L("Baixar meus dados", "Download my data")}</button>
+        <button type="button" class="btn btn-sec btn-perigo" data-acao="apagar-cv">${L("Apagar currículo", "Delete résumé")}</button>
+        <button type="button" class="btn btn-sec btn-perigo" data-acao="apagar-conta">${L("Apagar conta e todos os dados", "Delete account and all data")}</button>
+      </div></div>
+
     <div class="salvar-barra"><button class="btn btn-sec" type="submit">${L("Salvar perfil", "Save profile")}</button>
       <button class="btn btn-primario" type="button" data-acao="salvar-buscar">${icone.busca}${L("Salvar e buscar vagas", "Save and search jobs")}</button></div>
     </form></div>`;
   ligarFichas(c);
   $("#arquivo-cv").addEventListener("change", (e) => { if (e.target.files[0]) enviarCurriculo(e.target.files[0]); });
+  $("[data-acao=exportar-dados]", c).onclick = exportarDados;
+  $("[data-acao=apagar-cv]", c).onclick = () => confirmarApagar("cv");
+  $("[data-acao=apagar-conta]", c).onclick = () => confirmarApagar("conta");
   $("#form-perfil").onsubmit = async (e) => { e.preventDefault(); if (await salvarPerfil()) toast(L("Perfil salvo.", "Profile saved.")); };
   $$("[data-acao=salvar-buscar]", c).forEach((b) => (b.onclick = async () => {
     if (await salvarPerfil()) { S.perfilNovo = false; location.hash = "#vagas"; setTimeout(iniciarBusca, 60); }
@@ -358,6 +445,41 @@ async function salvarPerfil() {
   if (!corpo.fontes.length) { toast(L("Escolha pelo menos um lugar para buscar.", "Choose at least one place to search."), true); return false; }
   try { S.perfil = await api("/api/perfil", { metodo: "PUT", corpo }); return true; }
   catch (e) { toast(e.message, true); return false; }
+}
+
+async function exportarDados() {
+  try {
+    const r = await api("/api/conta/exportar", { bruto: true });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = "job-hunter-" + L("meus-dados", "my-data") + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (e) { toast(e.message, true); }
+}
+
+function confirmarApagar(oque) {
+  const conta = oque === "conta";
+  const palavra = L("APAGAR", "DELETE");
+  abrirDialogo(`<form class="dlg-in" id="form-apagar"><h2>${conta ? L("Apagar conta e todos os dados", "Delete account and all data") : L("Apagar currículo", "Delete résumé")}</h2>
+    <p>${conta ? L("Apaga de uma vez a conta, o currículo, o perfil, as vagas e o histórico de buscas. Não tem volta.", "Deletes the account, résumé, profile, jobs and search history at once. This cannot be undone.")
+      : L("Apaga o currículo e tudo que a IA leu dele. Suas vagas e preferências continuam. Para buscar de novo, envie outro currículo.", "Deletes the résumé and everything the AI read from it. Your jobs and preferences stay. To search again, upload a résumé.")}</p>
+    <label class="campo"><span>${L(`Para confirmar, digite ${palavra}`, `To confirm, type ${palavra}`)}</span><input class="entrada" name="conf" autocomplete="off"></label>
+    <div class="dlg-acoes"><button type="button" class="btn btn-fantasma" data-fechar>${L("Cancelar", "Cancel")}</button>
+      <button class="btn btn-sec btn-perigo" type="submit">${L("Apagar", "Delete")}</button></div></form>`);
+  $("#form-apagar").onsubmit = async (e) => {
+    e.preventDefault();
+    if (e.target.conf.value.trim().toUpperCase() !== palavra) return toast(L(`Digite ${palavra} para confirmar.`, `Type ${palavra} to confirm.`), true);
+    try {
+      if (conta) {
+        await api("/api/conta", { metodo: "DELETE", corpo: { confirmar: true } });
+        $("#dlg").close(); sairLocal(); toast(L("Conta e dados apagados.", "Account and data deleted."));
+      } else {
+        await api("/api/curriculo", { metodo: "DELETE" });
+        $("#dlg").close(); S.perfil = null; S.removidos = null; await carregarMe(); toast(L("Currículo apagado.", "Résumé deleted.")); rotear();
+      }
+    } catch (err) { toast(err.message, true); }
+  };
 }
 
 /* ---------------- busca e vagas encontradas */
@@ -738,6 +860,24 @@ async function paginaPainel() {
 (async function () {
   JH.aplicarTextos();
   JH.aplicarTema();
+  await carregarProvedores();
+  const h = location.hash.slice(1);
+  if (h.startsWith("sessao=")) {
+    S.token = decodeURIComponent(h.slice(7));
+    guardar.set("jh_token", S.token);
+    history.replaceState(null, "", "/app");
+  } else if (h.startsWith("erro=")) {
+    const erros = { cancelado: ["Login cancelado.", "Sign-in cancelled."], expirado: ["O login demorou demais. Tente de novo.", "Sign-in took too long. Try again."],
+      email: ["Sua conta precisa ter um e-mail confirmado.", "Your account needs a confirmed email."], provedor: ["Não foi possível entrar com esse serviço agora.", "Could not sign in with that service right now."] };
+    history.replaceState(null, "", "/app#entrar");
+    setTimeout(() => toast(L(...(erros[h.slice(5)] || erros.provedor)), true), 300);
+  } else if (h === "convidado" && !S.token) {
+    history.replaceState(null, "", "/app");
+    mostrarAuth("cadastro");
+    await entrarComoConvidado();
+    finalizarPagina();
+    return;
+  }
   if (S.token) await iniciarApp();
   else mostrarAuth(location.hash === "#entrar" ? "entrar" : "cadastro");
   finalizarPagina();

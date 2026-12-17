@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Hunter | Privacidade</title>
+<link rel="icon" href="/static/img/icone.svg" type="image/svg+xml">
+<script src="/static/js/preferencias.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/estilo.css">
+<style>
+  .largura { max-width: 820px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 22px 0; }
+  header .largura { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  main { padding: 32px 0 80px; }
+  h1 { font-family: var(--f-titulo); font-weight: 400; text-transform: uppercase; font-size: clamp(32px, 5vw, 52px); line-height: 1.05; }
+  .sub { margin-top: 12px; color: var(--texto-2); }
+  section { margin-top: 36px; background: var(--card); border: 1px solid var(--linha); border-radius: var(--raio); padding: 28px; }
+  h2 { font-family: var(--f-titulo); font-weight: 400; text-transform: uppercase; letter-spacing: .04em; font-size: 18px; }
+  ul { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+  p + p { margin-top: 10px; }
+  section p { margin-top: 12px; }
+</style>
+</head>
+<body data-titulo-pt="Job Hunter | Privacidade" data-titulo-en="Job Hunter | Privacy">
+<header><div class="largura"><a class="marca" href="/"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
+  <span class="alternadores"><button class="alt" data-alternar="lingua"></button><button class="alt" data-alternar="tema"></button></span></div></header>
+<main class="largura">
+  <h1 class="vazado" data-en="Privacy">Privacidade</h1>
+  <p class="sub" data-en="What Job Hunter stores, who sees it and how to delete it. Plain language, no fine print.">O que o Job Hunter guarda, quem vê e como apagar. Em linguagem simples, sem letra miúda.</p>
+
+  <section>
+    <h2 data-en="What we store">O que guardamos</h2>
+    <ul>
+      <li data-en="The text of your résumé, <b>without</b> email, phone, CPF, postcode or links: they are removed automatically before saving.">O texto do seu currículo, <b>sem</b> e-mail, telefone, CPF, CEP e links: eles são removidos automaticamente antes de salvar.</li>
+      <li data-en="The profile the AI built, your search preferences, the jobs found and your application notes.">O perfil que a IA montou, suas preferências de busca, as vagas encontradas e suas anotações de candidatura.</li>
+      <li data-en="If you create an account: name and email. Passwords are stored only as a hash (PBKDF2), never as text. With Google or LinkedIn, we receive only name and email.">Se você criar conta: nome e e-mail. A senha é guardada só como hash (PBKDF2), nunca o texto. Com Google ou LinkedIn, recebemos só nome e e-mail.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 data-en="Using without an account">Uso sem conta</h2>
+    <p data-en="You can use everything without signing up. Your data is tied to this browser and is <b>deleted automatically after 7 days without use</b>. To keep it, create an account at any time: profile and jobs move with you.">Dá para usar tudo sem cadastro. Os dados ficam ligados a este navegador e são <b>apagados automaticamente depois de 7 dias sem uso</b>. Para manter, crie uma conta a qualquer momento: perfil e vagas vão junto.</p>
+  </section>
+
+  <section>
+    <h2 data-en="Who else sees your data">Quem mais vê seus dados</h2>
+    <ul>
+      <li data-en="<b>The AI provider</b> (Google Gemini on this server) receives the anonymised résumé text and the job ads to do the analysis. On Gemini's free tier, Google may use this content to improve its products.">O <b>provedor de IA</b> (Google Gemini, neste servidor) recebe o texto anonimizado do currículo e os anúncios das vagas para fazer a análise. Na camada grátis do Gemini, o Google pode usar esse conteúdo para melhorar os produtos dele.</li>
+      <li data-en="The servers where the app runs (Render) and the database (Neon, in São Paulo, encrypted at rest).">Os servidores onde o app roda (Render) e o banco de dados (Neon, em São Paulo, criptografado em repouso).</li>
+      <li data-en="Nobody else. Nothing is sold, and job sites are searched without using your accounts.">Ninguém mais. Nada é vendido, e os sites de vagas são consultados sem usar contas suas.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 data-en="Your control">Seu controle</h2>
+    <ul>
+      <li data-en="<b>Download my data:</b> everything in a JSON file, in My profile › Privacy and data."><b>Baixar meus dados:</b> tudo num arquivo JSON, em Meu perfil › Privacidade e dados.</li>
+      <li data-en="<b>Delete résumé:</b> removes the résumé and everything the AI read from it."><b>Apagar currículo:</b> remove o currículo e tudo que a IA leu dele.</li>
+      <li data-en="<b>Delete account:</b> removes account, profile, jobs and history at once, permanently."><b>Apagar conta:</b> remove conta, perfil, vagas e histórico de uma vez, sem volta.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 data-en="Security">Segurança</h2>
+    <ul>
+      <li data-en="HTTPS on every page, with protection headers against clickjacking and script injection.">HTTPS em todas as páginas, com cabeçalhos de proteção contra clickjacking e injeção de scripts.</li>
+      <li data-en="Login is blocked for 15 minutes after 5 wrong passwords. Sessions expire after 30 days.">O login trava por 15 minutos depois de 5 senhas erradas. A sessão expira em 30 dias.</li>
+      <li data-en="Each account only sees its own data, checked by automated tests.">Cada conta só enxerga os próprios dados, conferido por testes automáticos.</li>
+    </ul>
+    <p data-en="Job Hunter is an open-source portfolio project. The code is public on GitHub.">O Job Hunter é um projeto de portfólio de código aberto. O código é público no GitHub.</p>
+  </section>
+</main>
+</body>
+</html>

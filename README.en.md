@@ -25,6 +25,10 @@
 
 Gupy and LinkedIn public pages (Brazil), Remotive and Jobicy (remote, filtered to roles open to Brazil), plus Adzuna and Jooble with free keys. Results are merged, de-duplicated, filtered by work model and city, and only the best go to the AI.
 
+## Accounts, privacy and security
+
+Use it without an account (data deleted after 7 days without use), or sign in with Google, LinkedIn or email. Email, phone, CPF, postcode and links are stripped from the résumé before it is saved or sent to the AI. Users can download all their data as JSON, delete the résumé or delete the account. PBKDF2 passwords, login lockout after 5 failures, 30-day sessions, security headers (CSP, HSTS) and tested account isolation. Privacy notice at `/privacidade`.
+
 ## Free AI
 
 Google Gemini (free, no card), Groq (free), OpenRouter (`:free` models) or Anthropic (paid). Jobs are sent in batches of 5 with a per-account daily limit; without AI, a keyword analysis answers in the same format. The final score always comes from `scoring/scoring.py`.

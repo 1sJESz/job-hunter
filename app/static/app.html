@@ -22,6 +22,10 @@
   </aside>
   <main class="auth-form">
     <div class="auth-caixa">
+      <button class="btn btn-sec btn-grande convidado-btn" id="btn-convidado" type="button"><span data-en="Use without an account">Usar sem criar conta</span></button>
+      <p class="nota-auth" data-en="No sign-up: your data is deleted after 7 days without use.">Sem cadastro: seus dados são apagados depois de 7 dias sem uso.</p>
+      <div class="social" id="social"></div>
+      <div class="ou"><span data-en="or with email">ou com e-mail</span></div>
       <div class="abas" role="tablist">
         <button role="tab" id="aba-cadastro" aria-selected="true" data-en="Create account">Criar conta</button>
         <button role="tab" id="aba-entrar" aria-selected="false" data-en="Sign in">Entrar</button>
@@ -35,6 +39,7 @@
         <p class="erro-form" id="erro-auth" role="alert"></p>
         <button class="btn btn-primario btn-grande" type="submit" id="btn-auth"></button>
       </form>
+      <p class="nota-auth"><span data-en="Your résumé is saved without email, phone or CPF.">Seu currículo é salvo sem e-mail, telefone e CPF.</span> <a href="/privacidade" data-en="Privacy">Privacidade</a></p>
     </div>
   </main>
 </div>
