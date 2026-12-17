@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -172,13 +173,25 @@ def _gemini(prompt: str, chave: str, nome_modelo: str) -> str:
 def chamar_ia(nome: str, prompt: str) -> str:
     chave = os.environ[PROVEDORES[nome][0]]
     if nome == "gemini":
-        try:
-            return _gemini(prompt, chave, modelo(nome))
-        except urllib.error.HTTPError as e:
-            if e.code in (404, 429, 503) and GEMINI_RESERVA and GEMINI_RESERVA != modelo(nome):
-                _registrar_erro_ia(e)
-                return _gemini(prompt, chave, GEMINI_RESERVA)  # modelo indisponível ou cota acabou: usa o reserva
-            raise
+        # o Gemini grátis às vezes responde "alta demanda" (503) ou "limite" (429): espera e tenta de novo,
+        # depois tenta o modelo reserva; modelo inexistente (404) pula direto para o reserva
+        modelos = [modelo(nome)] + ([GEMINI_RESERVA] if GEMINI_RESERVA and GEMINI_RESERVA != modelo(nome) else [])
+        ultimo = None
+        for m in modelos:
+            for tentativa in range(3):
+                try:
+                    return _gemini(prompt, chave, m)
+                except urllib.error.HTTPError as e:
+                    ultimo = e
+                    if e.code == 404:
+                        break
+                    if e.code in (429, 500, 503) and tentativa < 2:
+                        time.sleep(3 * (tentativa + 1))
+                        continue
+                    if e.code in (429, 500, 503):
+                        break
+                    raise
+        raise ultimo
     if nome in URLS_OPENAI:
         r = _post_json(URLS_OPENAI[nome], {"model": modelo(nome), "temperature": 0.2,
                                           "response_format": {"type": "json_object"},
