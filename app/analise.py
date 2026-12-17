@@ -1,12 +1,15 @@
-"""Comparação automática entre currículo e vaga.
+"""Inteligência do Job Hunter.
 
-Dois motores, com a mesma saída:
-- IA, quando há chave de um provedor: Gemini ou Groq (grátis), OpenRouter ou Anthropic;
-- heurística local por palavras-chave, quando não há chave (e nos testes).
+1. extrair_perfil: lê o currículo e monta o perfil (resumo, competências, cargos-alvo,
+   combinação rara, destaques comprovados).
+2. analisar_lote: para cada vaga encontrada, resume a vaga e compara com o perfil
+   (pontos fortes, pontos fracos, requisitos atendidos e notas parciais).
+3. gerar_carta: escreve a mensagem de candidatura daquela vaga.
 
-A saída traz as notas parciais que alimentam scoring/scoring.py, os requisitos
-atendidos e faltando, pontos fortes e fracos, dicas e palavras-chave. A IA só pode
-usar fatos que estão no currículo: o prompt proíbe inventar experiência.
+Com chave de IA (Gemini ou Groq, grátis; OpenRouter; Anthropic), quem faz é a IA.
+Sem chave, ou se a IA falhar, uma análise local por palavras-chave responde no
+mesmo formato. A IA só pode usar fatos do currículo: os prompts proíbem inventar.
+As notas finais (índice e chance) são sempre calculadas por scoring/scoring.py.
 """
 from __future__ import annotations
 
@@ -16,52 +19,10 @@ import json
 import os
 import re
 import unicodedata
+import urllib.error
+import urllib.request
 
-
-PROMPT = """Você é uma recrutadora técnica experiente. Compare o CURRÍCULO com a VAGA e responda só com um objeto JSON válido, em português do Brasil, sem texto antes ou depois.
-
-Regras:
-- Use apenas fatos que estão no currículo. Se algo não aparece no currículo, conte como não comprovado. Nunca invente experiência, número ou certificação.
-- Seja honesta: aponte o que é forte e o que é fraco, sem inflar.
-- Notas parciais (números inteiros): cargo de 0 a 30 (aderência do cargo e das atividades), ferramentas de 0 a 20, modelo de 0 a 15 (15 se remoto ou se o local serve à pessoa; 5 se exige presencial em outra cidade), senioridade de 0 a 10 (10 se o nível bate), idioma de 0 a 10.
-- penalidades: lista de [motivo curto, valor negativo de -3 a -5] para cada requisito obrigatório importante que falta. No máximo 4.
-- combinacao_rara: quantos itens da lista COMBINAÇÃO RARA a vaga pede e o currículo comprova.
-
-Formato:
-{"resumo": "2 frases sobre o encaixe",
- "notas": {"cargo": 0, "ferramentas": 0, "modelo": 0, "senioridade": 0, "idioma": 0},
- "requisitos": [{"requisito": "...", "atende": "sim|parcial|nao", "evidencia": "trecho curto do currículo ou 'não aparece no currículo'"}],
- "pontos_fortes": ["..."], "pontos_fracos": ["..."],
- "penalidades": [["motivo", -5]],
- "combinacao_rara": 0,
- "palavras_chave_faltando": ["termos da vaga que valem entrar no currículo, se forem verdade"],
- "dicas": ["o que destacar na candidatura ou na entrevista"]}
-
-COMBINAÇÃO RARA DO PERFIL: {rara}
-
-CURRÍCULO:
-{cv}
-
-VAGA ({titulo} | {empresa}):
-{vaga}
-"""
-
-# termos que a heurística reconhece: nome mostrado -> padrões (sem acento, minúsculas)
-TERMOS = {
-    "Power BI": [r"power ?bi"], "SQL": [r"\bsql\b"], "Excel avançado": [r"excel"], "Python": [r"python"],
-    "Jira": [r"\bjira\b"], "Zendesk": [r"zendesk"], "Salesforce": [r"salesforce"], "HubSpot": [r"hubspot"],
-    "Looker": [r"looker"], "Tableau": [r"tableau"], "Google Sheets": [r"google sheets|planilhas google"],
-    "Inglês": [r"ingles|english"], "Espanhol": [r"espanhol|spanish"],
-    "DMAIC / Lean Six Sigma": [r"dmaic|six sigma|lean"], "Causa raiz": [r"causa raiz|root cause|\brca\b|ishikawa|5 porques"],
-    "Monitoria de qualidade": [r"monitoria|quality assurance|\bqa\b|auditoria de (atendimento|tickets)"],
-    "Indicadores (KPIs)": [r"kpi|indicador"], "CSAT / NPS": [r"csat|\bnps\b"], "FCR / TMA / SLA": [r"\bfcr\b|\btma\b|\bsla\b"],
-    "Dashboards": [r"dashboard|painel"], "Automação": [r"automa"], "IA generativa": [r"inteligencia artificial|\bia\b|\bai\b|llm|gpt|claude"],
-    "Prevenção a fraude": [r"fraude|fraud"], "Customer Success": [r"customer success|sucesso do cliente|onboarding"],
-    "Processos / BPMN": [r"bpmn|mapeamento de processos|melhoria continua|processos"], "WFM": [r"\bwfm\b|workforce|dimensionamento"],
-    "Liderança de equipe": [r"lideranca|gestao de equipe|coordenar equipe|lider de"],
-}
-FERRAMENTAS = {"Power BI", "SQL", "Excel avançado", "Python", "Jira", "Zendesk", "Salesforce", "HubSpot", "Looker", "Tableau", "Google Sheets"}
-
+# ---------------------------------------------------------------- utilidades
 
 def normalizar(texto: str) -> str:
     texto = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode()
@@ -75,58 +36,67 @@ def extrair_texto_pdf(conteudo_base64: str) -> str:
     return "\n".join((p.extract_text() or "") for p in leitor.pages).strip()
 
 
-def _tem(termo: str, texto_norm: str) -> bool:
-    return any(re.search(p, texto_norm) for p in TERMOS[termo])
-
-
-def analisar_heuristica(cv: str, vaga: str, titulo: str = "", rara: list[str] | None = None) -> dict:
-    cvn, van = normalizar(cv), normalizar(f"{titulo}\n{vaga}")
-    pedidos = [t for t in TERMOS if _tem(t, van)]
-    atende = [t for t in pedidos if _tem(t, cvn)]
-    faltam = [t for t in pedidos if t not in atende]
-    ferr_pedidas = [t for t in pedidos if t in FERRAMENTAS]
-    ferr_ok = [t for t in ferr_pedidas if t in atende]
-    palavras_titulo = [w for w in re.findall(r"[a-z]{4,}", normalizar(titulo)) if w not in {"analista", "pleno", "senior", "junior", "remoto"}]
-    cargo_ratio = (sum(w in cvn for w in palavras_titulo) / len(palavras_titulo)) if palavras_titulo else 0.5
-    dominio_ratio = len(atende) / len(pedidos) if pedidos else 0.5
-    senior = re.search(r"senior|especialista|coordenad|gerente|lider", van)
-    junior = re.search(r"junior|\bjr\b|assistente|auxiliar|trainee", van)
-    idioma_pedido = _tem("Inglês", van) or _tem("Espanhol", van)
-    idioma_ok = (not _tem("Inglês", van) or _tem("Inglês", cvn)) and (not _tem("Espanhol", van) or _tem("Espanhol", cvn))
-    presencial = re.search(r"presencial|hibrido", van) and not re.search(r"100% remoto|home office|remoto", van)
-    notas = {
-        "cargo": round(10 + 20 * (0.5 * cargo_ratio + 0.5 * dominio_ratio)),
-        "ferramentas": round(20 * len(ferr_ok) / len(ferr_pedidas)) if ferr_pedidas else 12,
-        "modelo": 5 if presencial else 15 if re.search(r"remoto|home office|remote", van) else 10,
-        "senioridade": 6 if senior else 9 if junior else 8,
-        "idioma": (10 if idioma_ok else 3) if idioma_pedido else 8,
-    }
-    itens_raros = 0
-    for item in rara or []:
-        palavras = [w for w in re.findall(r"[a-z]{3,}", normalizar(item))]
-        if palavras and any(w in van for w in palavras) and any(w in cvn for w in palavras):
-            itens_raros += 1
-    return {
-        "motor": "heurística (sem IA)",
-        "resumo": f"A vaga pede {len(pedidos)} competências que reconheço; o currículo comprova {len(atende)}.",
-        "notas": notas,
-        "requisitos": [{"requisito": t, "atende": "sim" if t in atende else "nao",
-                        "evidencia": "aparece no currículo" if t in atende else "não aparece no currículo"} for t in pedidos],
-        "pontos_fortes": [f"Você comprova {t}, que a vaga pede." for t in atende] or ["Nenhum termo da vaga foi encontrado no currículo."],
-        "pontos_fracos": [f"A vaga pede {t} e o currículo não mostra." for t in faltam] or ["Nenhuma lacuna encontrada pelos termos conhecidos."],
-        "penalidades": [[f"Falta {t}", -5] for t in faltam[:3]],
-        "combinacao_rara": itens_raros,
-        "palavras_chave_faltando": faltam,
-        "dicas": (["Se você tem " + ", ".join(faltam[:3]) + ", deixe isso explícito no currículo."] if faltam else [])
-        + (["Abra a candidatura com o resultado mais forte ligado a " + atende[0] + "."] if atende else []),
-    }
-
-
 def _json_da_resposta(texto: str) -> dict:
     inicio, fim = texto.find("{"), texto.rfind("}")
     if inicio < 0 or fim < 0:
         raise ValueError("A IA não devolveu JSON")
     return json.loads(texto[inicio:fim + 1])
+
+
+def _lista(v, n=12, tam=220) -> list[str]:
+    if isinstance(v, str):
+        v = [v]
+    return [str(x).strip()[:tam] for x in (v or []) if str(x).strip()][:n]
+
+
+# competências que a análise local reconhece (nome mostrado -> padrão sem acento)
+TERMOS = {
+    # dados e tecnologia
+    "SQL": r"\bsql\b", "Python": r"python", "Power BI": r"power ?bi", "Excel": r"excel", "Tableau": r"tableau",
+    "Looker": r"looker", "Google Sheets": r"google sheets|planilhas google", "Pandas": r"pandas",
+    "Estatística": r"estatistic", "Machine Learning": r"machine learning|aprendizado de maquina", "ETL": r"\betl\b",
+    "Java": r"\bjava\b", "JavaScript": r"javascript", "TypeScript": r"typescript", "React": r"\breact\b",
+    "Node.js": r"node\.?js", "C#": r"c#|\.net", "PHP": r"\bphp\b", "AWS": r"\baws\b|amazon web services",
+    "Azure": r"\bazure\b", "GCP": r"\bgcp\b|google cloud", "Docker": r"docker", "Kubernetes": r"kubernetes|\bk8s\b",
+    "Git": r"\bgit\b|github|gitlab", "APIs": r"\bapis?\b|\brest\b", "Testes / QA": r"\bqa\b|testes automatizados|cypress|selenium|tester",
+    "Figma": r"figma", "UX/UI": r"\bux\b|\bui\b|experiencia do usuario", "SAP": r"\bsap\b", "ERP": r"\berp\b", "CRM": r"\bcrm\b",
+    "Salesforce": r"salesforce", "HubSpot": r"hubspot", "Zendesk": r"zendesk", "Jira": r"\bjira\b", "Notion": r"\bnotion\b",
+    "IA generativa": r"inteligencia artificial|\bllm\b|chatgpt|\bgpt\b|ia generativa|engenharia de prompt",
+    "Automação": r"automac|automatiz|\brpa\b|power automate|zapier",
+    # gestão e processos
+    "Indicadores (KPIs)": r"\bkpis?\b|indicadores", "Dashboards": r"dashboard", "Melhoria contínua": r"melhoria continua|kaizen",
+    "Lean / Six Sigma": r"\blean\b|six sigma|dmaic", "Análise de causa raiz": r"causa raiz|root cause|ishikawa|5 porques",
+    "Mapeamento de processos": r"mapeamento de processos|bpmn|fluxogram", "Gestão de projetos": r"gestao de projetos|project management|pmbok|\bpmo\b",
+    "Metodologias ágeis": r"scrum|kanban|\bageis\b|metodologias? agil|agile", "Liderança de equipe": r"lideranca|gestao de equipe|lider de equipe|coordenacao de equipe",
+    "Treinamento": r"treinamento|capacitacao", "Auditoria": r"auditoria", "Compliance": r"compliance",
+    "Prevenção a fraude": r"fraude", "Qualidade / monitoria": r"monitoria|controle de qualidade|quality assurance|garantia da qualidade",
+    # negócios e atendimento
+    "Atendimento ao cliente": r"atendimento ao cliente|customer service|\bsac\b|call center|central de atendimento",
+    "Suporte técnico": r"suporte tecnico|help ?desk|service desk", "Customer Success": r"customer success|sucesso do cliente",
+    "CSAT / NPS": r"csat|\bnps\b", "SLA / TMA / FCR": r"\bsla\b|\btma\b|\bfcr\b", "WFM": r"\bwfm\b|workforce",
+    "Vendas": r"\bvendas\b|prospeccao|inside sales|\bsdr\b|\bbdr\b", "Marketing digital": r"marketing digital|\bseo\b|trafego pago|google ads|meta ads",
+    "Redes sociais": r"redes sociais|social media", "Copywriting": r"copywrit|redacao publicitaria",
+    "Financeiro": r"financeir|contas a pagar|contas a receber|tesouraria", "Contabilidade": r"contabil|\bfiscal\b|tribut",
+    "Recursos Humanos": r"recursos humanos|recrutamento|departamento pessoal|folha de pagamento",
+    "Logística": r"logistic|supply chain|estoque", "Compras": r"\bcompras\b|procurement|suprimentos",
+    "Jurídico": r"juridic|advocacia", "Administrativo": r"administrativ|rotinas de escritorio",
+    # idiomas
+    "Inglês": r"ingles|english", "Espanhol": r"espanhol|spanish",
+}
+FERRAMENTAS = {"SQL", "Python", "Power BI", "Excel", "Tableau", "Looker", "Google Sheets", "Pandas", "Java", "JavaScript",
+               "TypeScript", "React", "Node.js", "C#", "PHP", "AWS", "Azure", "GCP", "Docker", "Kubernetes", "Git", "Figma",
+               "SAP", "ERP", "CRM", "Salesforce", "HubSpot", "Zendesk", "Jira", "Notion"}
+GENERICAS = {"analista", "assistente", "auxiliar", "junior", "pleno", "senior", "especialista", "remoto", "remota", "vaga",
+             "home", "office", "hibrido", "presencial", "para", "com", "das", "dos", "and", "the", "remote", "brasil", "brazil"}
+
+
+def tokens(texto: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9+#]{3,}", normalizar(texto)) if w not in GENERICAS}
+
+
+def termos_no_texto(texto: str) -> list[str]:
+    t = normalizar(texto)
+    return [nome for nome, p in TERMOS.items() if re.search(p, t)]
 
 
 # ---------------------------------------------------------------- provedores de IA
@@ -142,6 +112,7 @@ PROVEDORES = {
 }
 URLS_OPENAI = {"groq": "https://api.groq.com/openai/v1/chat/completions",
                "openrouter": "https://openrouter.ai/api/v1/chat/completions"}
+GEMINI_RESERVA = os.environ.get("GEMINI_MODEL_RESERVA", "gemini-2.5-flash-lite")
 
 
 def provedor() -> str | None:
@@ -164,22 +135,29 @@ def modelo(nome: str) -> str:
 
 
 def _post_json(url: str, corpo: dict, cabecalhos: dict) -> dict:
-    import urllib.request
-
     req = urllib.request.Request(url, data=json.dumps(corpo).encode(), method="POST",
                                  headers={"Content-Type": "application/json", **cabecalhos})
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with urllib.request.urlopen(req, timeout=90) as resp:
         return json.loads(resp.read().decode())
+
+
+def _gemini(prompt: str, chave: str, nome_modelo: str) -> str:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{nome_modelo}:generateContent"
+    r = _post_json(url, {"contents": [{"parts": [{"text": prompt}]}],
+                         "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
+                   {"x-goog-api-key": chave})
+    return "".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"])
 
 
 def chamar_ia(nome: str, prompt: str) -> str:
     chave = os.environ[PROVEDORES[nome][0]]
     if nome == "gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo(nome)}:generateContent"
-        r = _post_json(url, {"contents": [{"parts": [{"text": prompt}]}],
-                             "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
-                       {"x-goog-api-key": chave})
-        return "".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"])
+        try:
+            return _gemini(prompt, chave, modelo(nome))
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503) and GEMINI_RESERVA and GEMINI_RESERVA != modelo(nome):
+                return _gemini(prompt, chave, GEMINI_RESERVA)  # cota do modelo principal acabou: usa o reserva
+            raise
     if nome in URLS_OPENAI:
         r = _post_json(URLS_OPENAI[nome], {"model": modelo(nome), "temperature": 0.2,
                                           "response_format": {"type": "json_object"},
@@ -188,41 +166,242 @@ def chamar_ia(nome: str, prompt: str) -> str:
         return r["choices"][0]["message"]["content"]
     import anthropic
 
-    msg = anthropic.Anthropic().messages.create(model=modelo(nome), max_tokens=2000,
+    msg = anthropic.Anthropic().messages.create(model=modelo(nome), max_tokens=6000,
                                                 messages=[{"role": "user", "content": prompt}])
     return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
 
 
-def montar_prompt(cv: str, vaga: str, titulo: str, empresa: str, rara: list[str]) -> str:
-    return (PROMPT.replace("{rara}", ", ".join(rara) or "não informada").replace("{cv}", cv[:15000])
-            .replace("{vaga}", vaga[:12000]).replace("{titulo}", titulo or "sem título")
-            .replace("{empresa}", empresa or "empresa não informada"))
-
-
-def analisar_com_ia(cv: str, vaga: str, titulo: str, empresa: str, rara: list[str]) -> dict:
+def ia_json(prompt: str) -> tuple[dict, str]:
     nome = provedor()
-    dados = _json_da_resposta(chamar_ia(nome, montar_prompt(cv, vaga, titulo, empresa, rara)))
-    dados["motor"] = f"IA ({nome}: {modelo(nome)})"
-    return dados
+    return _json_da_resposta(chamar_ia(nome, prompt)), f"IA · {nome} ({modelo(nome)})"
 
 
-def analisar(cv: str, vaga: str, titulo: str = "", empresa: str = "", rara: list[str] | None = None, usar_ia: bool = True) -> dict:
-    rara = rara or []
+# ---------------------------------------------------------------- 1. perfil a partir do currículo
+
+PROMPT_PERFIL = """Você é especialista em recrutamento. Leia o CURRÍCULO e responda só com um objeto JSON válido, em português do Brasil.
+
+Regras: use apenas o que está no currículo; nunca invente. Se algo não aparece, deixe vazio.
+- cargos_alvo: de 4 a 6 termos curtos de busca de vaga (como a pessoa digitaria num site de empregos), coerentes com a experiência; inclua 1 ou 2 em inglês se o currículo mostrar inglês.
+- combinacao_rara: de 3 a 5 competências que, juntas, são incomuns no mercado e esta pessoa comprova.
+- destaques: até 5 conquistas comprovadas, de preferência com números, copiando os fatos do currículo.
+
+Formato:
+{"nome": "", "titulo": "título profissional curto", "resumo": "3 frases em terceira pessoa",
+ "senioridade": "Estágio|Júnior|Pleno|Sênior|Especialista|Gestão", "anos_experiencia": 0,
+ "competencias": ["..."], "ferramentas": ["..."], "idiomas": [{"idioma": "Inglês", "nivel": "Avançado"}],
+ "formacao": ["..."], "cargos_alvo": ["..."], "combinacao_rara": ["..."], "destaques": ["..."],
+ "cidade": "", "estado": ""}
+
+CURRÍCULO:
+{cv}
+"""
+
+NIVEIS = ["Estágio", "Júnior", "Pleno", "Sênior", "Especialista", "Gestão"]
+
+
+def perfil_heuristico(cv: str) -> dict:
+    linhas = [l.strip() for l in cv.splitlines() if l.strip()]
+    nome = linhas[0][:80] if linhas else ""
+    titulo = next((l for l in linhas[1:6] if 6 < len(l) < 80 and not re.search(r"@|\d{4,}|http", l)), "")
+    achados = termos_no_texto(cv)
+    anos = [int(a) for a in re.findall(r"\b(19[89]\d|20[0-2]\d)\b", cv)]
+    exp = (max(anos) - min(anos)) if len(anos) >= 2 else 0
+    cvn = normalizar(cv)
+    senior = "Sênior" if exp >= 8 else "Pleno" if exp >= 4 else "Júnior"
+    if re.search(r"coordenador|gerente|head of|supervisor", cvn):
+        senior = "Gestão"
+    idiomas = []
+    for idi, pad in [("Inglês", r"ingles|english"), ("Espanhol", r"espanhol|spanish")]:
+        m = re.search("(?:" + pad + r")[^\n]{0,40}", cvn)
+        if m:
+            trecho = m.group(0)
+            nivel = ("Fluente" if re.search(r"fluente|fluent|nativ", trecho) else
+                     "Avançado" if re.search(r"avanc|advanced|c1|c2", trecho) else
+                     "Intermediário" if re.search(r"intermedi|b1|b2", trecho) else "Básico")
+            idiomas.append({"idioma": idi, "nivel": nivel})
+    base_cargo = re.sub(r"\s*[|•\-–].*$", "", titulo).strip()
+    cargos = [base_cargo] if base_cargo else []
+    m = re.match(r"(.+?\b(?:de|of)\s)(.+)", base_cargo, re.I)
+    if m:
+        partes = [x.strip() for x in re.split(r"\s+e\s+|\s+and\s+|/|,", m.group(2)) if x.strip()]
+        if len(partes) > 1:
+            cargos = [m.group(1) + x for x in partes]
+    return {
+        "nome": nome, "titulo": titulo, "senioridade": senior, "anos_experiencia": exp,
+        "resumo": "Profissional" + (f" com cerca de {exp} anos de experiência" if exp else "") + " que comprova "
+                  + (", ".join(achados[:6]) or "as competências listadas no currículo") + ".",
+        "competencias": [t for t in achados if t not in FERRAMENTAS and t not in {"Inglês", "Espanhol"}][:15],
+        "ferramentas": [t for t in achados if t in FERRAMENTAS][:15],
+        "idiomas": idiomas, "formacao": [], "cargos_alvo": cargos[:4],
+        "combinacao_rara": achados[:4], "destaques": [l for l in linhas if re.search(r"\d+\s?%", l)][:5],
+        "cidade": "", "estado": "",
+    }
+
+
+def limpar_perfil(p: dict) -> dict:
+    try:
+        anos = max(0, min(60, int(float(p.get("anos_experiencia") or 0))))
+    except (TypeError, ValueError):
+        anos = 0
+    return {
+        "nome": str(p.get("nome", ""))[:120], "titulo": str(p.get("titulo", ""))[:140],
+        "resumo": str(p.get("resumo", ""))[:900],
+        "senioridade": p.get("senioridade") if p.get("senioridade") in NIVEIS else "Pleno",
+        "anos_experiencia": anos,
+        "competencias": _lista(p.get("competencias"), 20, 60), "ferramentas": _lista(p.get("ferramentas"), 20, 60),
+        "formacao": _lista(p.get("formacao"), 6, 160), "cargos_alvo": _lista(p.get("cargos_alvo"), 8, 60),
+        "combinacao_rara": _lista(p.get("combinacao_rara"), 6, 80), "destaques": _lista(p.get("destaques"), 6, 240),
+        "cidade": str(p.get("cidade", ""))[:80], "estado": str(p.get("estado", ""))[:40],
+        "idiomas": [{"idioma": str(i.get("idioma", ""))[:30], "nivel": str(i.get("nivel", ""))[:30]}
+                    for i in (p.get("idiomas") or []) if isinstance(i, dict) and i.get("idioma")][:5],
+    }
+
+
+def extrair_perfil(cv: str, usar_ia: bool = True) -> dict:
     if usar_ia and ia_disponivel():
         try:
-            return limpar(analisar_com_ia(cv, vaga, titulo, empresa, rara))
-        except Exception as erro:  # cai para a heurística sem derrubar a tela
-            r = analisar_heuristica(cv, vaga, titulo, rara)
-            r["motor"] += f" (a IA falhou: {type(erro).__name__})"
-            return limpar(r)
-    return limpar(analisar_heuristica(cv, vaga, titulo, rara))
+            dados, motor = ia_json(PROMPT_PERFIL.replace("{cv}", cv[:20000]))
+            p = limpar_perfil(dados)
+            p["motor"] = motor
+            return p
+        except Exception as erro:
+            p = limpar_perfil(perfil_heuristico(cv))
+            p["motor"] = f"análise local (a IA falhou: {type(erro).__name__})"
+            return p
+    p = limpar_perfil(perfil_heuristico(cv))
+    p["motor"] = "análise local"
+    return p
+
+
+# ---------------------------------------------------------------- 2. vagas x perfil
+
+PROMPT_LOTE = """Você é uma recrutadora técnica experiente. Para cada VAGA, compare com o PERFIL e o CURRÍCULO da pessoa.
+Responda só com um objeto JSON válido, em português do Brasil, mesmo que a vaga esteja em inglês.
+
+Regras:
+- Use apenas fatos do currículo. O que não aparece conta como não comprovado. Nunca invente experiência.
+- Seja honesta e específica: cite a ferramenta, a atividade ou o número.
+- resumo_vaga: 2 frases dizendo o que a pessoa faria e o que a empresa pede.
+- encaixe: 1 frase com o veredito para esta pessoa.
+- notas (inteiros): cargo 0-30 (aderência das atividades à experiência), ferramentas 0-20, senioridade 0-10 (10 se o nível bate), idioma 0-10 (10 se não pede idioma ou se ela tem o nível).
+- penalidades: [motivo curto, valor de -3 a -5] por requisito obrigatório importante que falta; no máximo 4.
+- combinacao_rara: quantos itens da COMBINAÇÃO RARA a vaga pede e o currículo comprova.
+- contrato: CLT, PJ, Estágio, Temporário ou Não informado. salario_min e salario_max: valor mensal em reais, só números; se a vaga não informa, estime pelo mercado brasileiro e marque salario_estimado true; se não der para estimar, null.
+- generica_entrada: true se for vaga genérica de entrada com muitas pessoas concorrendo (ex.: operador de telemarketing).
+
+Formato:
+{"vagas": [{"id": "v1", "resumo_vaga": "", "encaixe": "",
+  "notas": {"cargo": 0, "ferramentas": 0, "senioridade": 0, "idioma": 0},
+  "requisitos": [{"requisito": "", "atende": "sim|parcial|nao", "evidencia": "trecho curto do currículo ou 'não aparece no currículo'"}],
+  "pontos_fortes": ["até 3"], "pontos_fracos": ["até 3"], "penalidades": [["motivo", -5]],
+  "combinacao_rara": 0, "palavras_chave_faltando": ["termos da vaga que valem entrar no currículo, se forem verdade"],
+  "dica": "o que destacar na candidatura", "nivel": "Júnior|Pleno|Sênior|...", "contrato": "CLT",
+  "salario_min": null, "salario_max": null, "salario_estimado": false, "generica_entrada": false}]}
+
+PERFIL: {perfil}
+COMBINAÇÃO RARA: {rara}
+
+CURRÍCULO:
+{cv}
+
+VAGAS:
+{vagas}
+"""
+
+
+def _resumo_perfil(perfil: dict) -> str:
+    idi = ", ".join(f"{i['idioma']} {i['nivel']}" for i in perfil.get("idiomas", []))
+    return (f"{perfil.get('titulo', '')} · {perfil.get('senioridade', '')} · {perfil.get('anos_experiencia', 0)} anos · "
+            f"competências: {', '.join(perfil.get('competencias', [])[:15])} · ferramentas: {', '.join(perfil.get('ferramentas', [])[:15])} · "
+            f"idiomas: {idi or 'não informado'}")
+
+
+def _salario_do_texto(texto: str) -> tuple[float | None, float | None]:
+    valores = []
+    for m in re.finditer(r"r\$\s?(\d{1,3}(?:\.\d{3})+|\d{3,6})(?:,\d{2})?", normalizar(texto)):
+        v = float(m.group(1).replace(".", ""))
+        if 800 <= v <= 60000:
+            valores.append(v)
+    if not valores:
+        return None, None
+    return min(valores), max(valores)
+
+
+def contrato_do_texto(texto: str) -> str:
+    t = normalizar(texto)
+    if re.search(r"\bpj\b|pessoa juridica|contractor|freelanc", t):
+        return "PJ"
+    if re.search(r"estagi|internship", t):
+        return "Estágio"
+    if re.search(r"\bclt\b|efetiv", t):
+        return "CLT"
+    return "Não informado"
+
+
+def analisar_heuristica(perfil: dict, vaga: dict) -> dict:
+    cv = perfil.get("curriculo_texto", "")
+    texto_vaga = f"{vaga.get('titulo', '')}\n{vaga.get('descricao', '')}"
+    cvn = normalizar(cv + " " + " ".join(perfil.get("competencias", []) + perfil.get("ferramentas", [])))
+    van = normalizar(texto_vaga)
+    pedidos = termos_no_texto(texto_vaga)
+    for c in perfil.get("competencias", []) + perfil.get("ferramentas", []):  # termos do próprio perfil citados na vaga
+        cn = normalizar(c)
+        if len(cn) > 3 and cn in van and c not in pedidos:
+            pedidos.append(c)
+    atende = [t for t in pedidos if (t in TERMOS and re.search(TERMOS[t], cvn)) or normalizar(t) in cvn]
+    faltam = [t for t in pedidos if t not in atende]
+    ferr_ped = [t for t in pedidos if t in FERRAMENTAS]
+    ferr_ok = [t for t in ferr_ped if t in atende]
+    alvo = tokens(" ".join(perfil.get("cargos_alvo", []) + [perfil.get("titulo", "")]))
+    tit = tokens(vaga.get("titulo", ""))
+    cargo_ratio = len(tit & alvo) / len(tit) if tit else 0.3
+    dominio = len(atende) / len(pedidos) if pedidos else 0.4
+    nivel_vaga = ("Sênior" if re.search(r"senior|\bsr\b|especialista|\blead\b|lider", van)
+                  else "Júnior" if re.search(r"junior|\bjr\b|assistente|auxiliar|trainee|estagi", van)
+                  else "Pleno")
+    ordem = {n: i for i, n in enumerate(NIVEIS)}
+    dif = abs(ordem.get(nivel_vaga, 2) - ordem.get(perfil.get("senioridade", "Pleno"), 2))
+    pede_ingles, pede_esp = bool(re.search(TERMOS["Inglês"], van)), bool(re.search(TERMOS["Espanhol"], van))
+    tem = {i["idioma"] for i in perfil.get("idiomas", [])}
+    idioma_ok = (not pede_ingles or "Inglês" in tem) and (not pede_esp or "Espanhol" in tem)
+    smin, smax = _salario_do_texto(vaga.get("descricao", "") + " " + vaga.get("salario_texto", ""))
+    frases = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", vaga.get("descricao", "")).strip())
+    resumo_vaga = " ".join(frases[:2])[:320] or "A descrição desta vaga é curta; abra o anúncio para ver os detalhes."
+    return {
+        "motor": "análise rápida (palavras-chave)",
+        "resumo_vaga": resumo_vaga,
+        "encaixe": f"A vaga cita {len(pedidos)} competências que reconheço; seu perfil comprova {len(atende)}.",
+        "notas": {"cargo": round(6 + 24 * (0.55 * cargo_ratio + 0.45 * dominio)),
+                  "ferramentas": round(20 * len(ferr_ok) / len(ferr_ped)) if ferr_ped else 12,
+                  "senioridade": max(2, 10 - 4 * dif),
+                  "idioma": (10 if idioma_ok else 3) if (pede_ingles or pede_esp) else 10},
+        "requisitos": [{"requisito": t, "atende": "sim" if t in atende else "nao",
+                        "evidencia": "aparece no seu perfil" if t in atende else "não aparece no currículo"} for t in pedidos][:12],
+        "pontos_fortes": [f"Você comprova {t}, que a vaga pede." for t in atende[:3]],
+        "pontos_fracos": [f"A vaga pede {t} e seu currículo não mostra." for t in faltam[:3]],
+        "penalidades": [[f"Falta {t}", -4] for t in faltam[:3]],
+        "combinacao_rara": sum(1 for r in perfil.get("combinacao_rara", []) if normalizar(r) in van),
+        "palavras_chave_faltando": faltam[:8],
+        "dica": (f"Abra a candidatura com um resultado ligado a {atende[0]}." if atende else
+                 "Destaque a experiência mais próxima das atividades descritas no anúncio."),
+        "nivel": nivel_vaga, "contrato": contrato_do_texto(texto_vaga),
+        "salario_min": smin, "salario_max": smax, "salario_estimado": False,
+        "generica_entrada": bool(re.search(r"telemarketing|operador de atendimento|operador de caixa|repositor", van)),
+    }
 
 
 def limpar(r: dict) -> dict:
-    """Garante tipos e limites, venha a resposta da IA ou da heurística."""
-    maximos = {"cargo": 30, "ferramentas": 20, "modelo": 15, "senioridade": 10, "idioma": 10}
+    """Garante tipos e limites, venha a resposta da IA ou da análise local."""
+    maximos = {"cargo": 30, "ferramentas": 20, "senioridade": 10, "idioma": 10}
     notas = r.get("notas") or {}
-    r["notas"] = {k: max(0, min(int(round(float(notas.get(k, 0) or 0))), m)) for k, m in maximos.items()}
+
+    def num(x, padrao=0.0):
+        try:
+            return float(x)
+        except (TypeError, ValueError):
+            return padrao
+
+    r["notas"] = {k: int(max(0, min(round(num(notas.get(k))), m))) for k, m in maximos.items()}
     pens = []
     for p in (r.get("penalidades") or [])[:4]:
         try:
@@ -230,9 +409,96 @@ def limpar(r: dict) -> dict:
         except (TypeError, ValueError, IndexError):
             continue
     r["penalidades"] = pens
-    r["combinacao_rara"] = max(0, int(r.get("combinacao_rara") or 0))
-    for k in ["requisitos", "pontos_fortes", "pontos_fracos", "palavras_chave_faltando", "dicas"]:
-        r[k] = list(r.get(k) or [])[:12]
-    r["requisitos_faltando"] = sum(1 for q in r["requisitos"] if isinstance(q, dict) and q.get("atende") == "nao")
-    r["resumo"] = str(r.get("resumo", ""))[:400]
+    r["combinacao_rara"] = max(0, int(num(r.get("combinacao_rara"))))
+    reqs = []
+    for q in (r.get("requisitos") or [])[:12]:
+        if isinstance(q, dict) and q.get("requisito"):
+            reqs.append({"requisito": str(q["requisito"])[:140],
+                         "atende": q.get("atende") if q.get("atende") in {"sim", "parcial", "nao"} else "parcial",
+                         "evidencia": str(q.get("evidencia", ""))[:200]})
+    r["requisitos"] = reqs
+    r["pontos_fortes"], r["pontos_fracos"] = _lista(r.get("pontos_fortes"), 4), _lista(r.get("pontos_fracos"), 4)
+    r["palavras_chave_faltando"] = _lista(r.get("palavras_chave_faltando"), 10, 60)
+    r["requisitos_faltando"] = sum(1 for q in reqs if q["atende"] == "nao")
+    for k, n in [("resumo_vaga", 500), ("encaixe", 300), ("dica", 300), ("nivel", 30), ("motor", 120)]:
+        r[k] = str(r.get(k) or "")[:n]
+    r["contrato"] = r.get("contrato") if r.get("contrato") in {"CLT", "PJ", "Estágio", "Temporário"} else "Não informado"
+    for k in ("salario_min", "salario_max"):
+        v = num(r.get(k), None) if r.get(k) not in (None, "") else None
+        r[k] = v if v and 300 <= v <= 200000 else None
+    r["salario_estimado"] = bool(r.get("salario_estimado")) and (r["salario_min"] or r["salario_max"]) is not None
+    r["generica_entrada"] = bool(r.get("generica_entrada"))
+    r["ia"] = r["motor"].startswith("IA")
     return r
+
+
+def analisar_lote(perfil: dict, vagas: list[dict], usar_ia: bool = True) -> list[dict]:
+    """Analisa uma lista de vagas (até 5 por chamada de IA). Devolve na mesma ordem."""
+    if not (usar_ia and ia_disponivel()):
+        return [limpar(analisar_heuristica(perfil, v)) for v in vagas]
+    blocos = "\n\n".join(f"### id=v{i + 1} | {v.get('titulo', '')} | {v.get('empresa', '')} | {v.get('local', '')}\n"
+                         f"{(v.get('descricao') or '')[:2600]}" for i, v in enumerate(vagas))
+    prompt = (PROMPT_LOTE.replace("{perfil}", _resumo_perfil(perfil))
+              .replace("{rara}", ", ".join(perfil.get("combinacao_rara", [])) or "não informada")
+              .replace("{cv}", perfil.get("curriculo_texto", "")[:9000]).replace("{vagas}", blocos))
+    try:
+        dados, motor = ia_json(prompt)
+        por_id = {str(x.get("id")): x for x in dados.get("vagas", []) if isinstance(x, dict)}
+        falhou = ""
+    except Exception as erro:
+        motor, por_id, falhou = "", {}, type(erro).__name__
+    saida = []
+    for i, v in enumerate(vagas):
+        a = por_id.get(f"v{i + 1}")
+        if a:
+            a["motor"] = motor
+            saida.append(limpar(a))
+        else:
+            h = analisar_heuristica(perfil, v)
+            if falhou:
+                h["motor"] = f"análise rápida (a IA falhou: {falhou})"
+            saida.append(limpar(h))
+    return saida
+
+
+# ---------------------------------------------------------------- 3. mensagem de candidatura
+
+PROMPT_CARTA = """Escreva a mensagem de candidatura desta pessoa para a VAGA, em português do Brasil (ou em inglês, se a vaga estiver em inglês).
+Regras: até 170 palavras; tom profissional e direto; use só fatos do CURRÍCULO, de preferência com números; ligue 2 ou 3 experiências dela ao que a vaga pede; nada de clichês; termine com o nome dela.
+Responda só com JSON: {"assunto": "", "mensagem": ""}
+
+PERFIL: {perfil}
+CURRÍCULO:
+{cv}
+
+VAGA ({titulo} | {empresa}):
+{vaga}
+"""
+
+
+def gerar_carta(perfil: dict, vaga: dict, usar_ia: bool = True) -> dict:
+    motor = "modelo pronto"
+    if usar_ia and ia_disponivel():
+        try:
+            prompt = (PROMPT_CARTA.replace("{perfil}", _resumo_perfil(perfil))
+                      .replace("{cv}", perfil.get("curriculo_texto", "")[:9000])
+                      .replace("{titulo}", vaga.get("titulo", "")).replace("{empresa}", vaga.get("empresa", ""))
+                      .replace("{vaga}", (vaga.get("descricao") or "")[:5000]))
+            dados, motor = ia_json(prompt)
+            if dados.get("mensagem"):
+                return {"assunto": str(dados.get("assunto", ""))[:200], "mensagem": str(dados["mensagem"])[:3000], "motor": motor}
+        except Exception as erro:
+            motor = f"modelo pronto (a IA falhou: {type(erro).__name__})"
+    a = vaga.get("analise") or {}
+    fortes = [s.replace("Você comprova ", "").replace(", que a vaga pede.", "") for s in a.get("pontos_fortes", [])[:3]]
+    destaque = (perfil.get("destaques") or [""])[0]
+    nome = perfil.get("nome") or ""
+    partes = [f"Olá, equipe de recrutamento da {vaga.get('empresa', '')}.",
+              f"Tenho interesse na vaga de {vaga.get('titulo', '')}. Sou {perfil.get('titulo') or 'profissional da área'}"
+              + (f", com {perfil['anos_experiencia']} anos de experiência" if perfil.get("anos_experiencia") else "")
+              + (f", e trago experiência em {', '.join(fortes)}" if fortes else "") + "."]
+    if destaque:
+        partes.append(f"Um resultado recente: {destaque}")
+    partes += ["Envio meu currículo em anexo e fico à disposição para conversar.", nome]
+    return {"assunto": f"Candidatura: {vaga.get('titulo', '')}" + (f" – {nome}" if nome else ""),
+            "mensagem": "\n\n".join(p for p in partes if p), "motor": motor}

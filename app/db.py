@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS vagas (
   atualizado_em TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_vagas_user ON vagas(user_id);
+CREATE TABLE IF NOT EXISTS buscas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  progresso TEXT NOT NULL,
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_buscas_user ON buscas(user_id);
 CREATE TABLE IF NOT EXISTS uso_ia (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   dia TEXT NOT NULL,
@@ -52,7 +61,7 @@ CREATE TABLE IF NOT EXISTS uso_ia (
 );
 """
 
-COM_ID = re.compile(r"^\s*INSERT INTO (users|vagas)\b", re.I)
+COM_ID = re.compile(r"^\s*INSERT INTO (users|vagas|buscas)\b", re.I)
 
 
 class Cursor:

@@ -69,14 +69,6 @@ def test_prioridade_e_indice_vezes_chance():
     assert prioridade(v) == indice_match(v)["indice"] * chance_unica(v)["chance"]
 
 
-def test_limpar_garante_limites_da_resposta_da_ia():
-    from app.analise import limpar
-    r = limpar({"notas": {"cargo": 99, "ferramentas": -3, "modelo": "12"}, "penalidades": [["x", -20], ["ruim"]],
-                "requisitos": [{"requisito": "SQL", "atende": "nao"}]})
-    assert r["notas"]["cargo"] == 30 and r["notas"]["ferramentas"] == 0 and r["notas"]["modelo"] == 12
-    assert r["penalidades"] == [["x", -5]] and r["requisitos_faltando"] == 1
-
-
 def test_provedores_de_ia(monkeypatch):
     import app.analise as an
     for k in ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "JOBHUNTER_IA"]:
@@ -87,15 +79,23 @@ def test_provedores_de_ia(monkeypatch):
     assert an.provedor() == "gemini"
     monkeypatch.setenv("JOBHUNTER_IA", "groq")
     assert an.provedor() == "groq"
+    perfil = {"curriculo_texto": "cv " * 100, "cargos_alvo": ["Analista"]}
+    vaga = {"titulo": "Analista", "descricao": "vaga de analista de qualidade"}
     chamadas = []
-    resposta = {"choices": [{"message": {"content": '{"resumo": "bom", "notas": {"cargo": 22}}'}}]}
+    resposta = {"choices": [{"message": {"content": '{"vagas": [{"id": "v1", "resumo_vaga": "bom", "notas": {"cargo": 22}}]}'}}]}
     monkeypatch.setattr(an, "_post_json", lambda url, corpo, cab: chamadas.append((url, cab)) or resposta)
-    r = an.analisar("cv " * 100, "vaga de analista de qualidade", "Analista")
-    assert r["motor"].startswith("IA (groq") and r["notas"]["cargo"] == 22
+    r = an.analisar_lote(perfil, [vaga])[0]
+    assert r["motor"].startswith("IA · groq") and r["notas"]["cargo"] == 22 and r["ia"]
     assert "groq.com" in chamadas[0][0] and chamadas[0][1]["Authorization"] == "Bearer x"
     monkeypatch.setenv("JOBHUNTER_IA", "gemini")
     monkeypatch.setattr(an, "_post_json", lambda url, corpo, cab: chamadas.append((url, cab)) or
-                        {"candidates": [{"content": {"parts": [{"text": '{"resumo": "ok", "notas": {"idioma": 9}}'}]}}]})
-    r = an.analisar("cv " * 100, "vaga", "Analista")
-    assert r["motor"].startswith("IA (gemini") and r["notas"]["idioma"] == 9
+                        {"candidates": [{"content": {"parts": [{"text": '{"vagas": [{"id": "v1", "notas": {"idioma": 9}}]}'}]}}]})
+    r = an.analisar_lote(perfil, [vaga])[0]
+    assert r["motor"].startswith("IA · gemini") and r["notas"]["idioma"] == 9
     assert "generativelanguage.googleapis.com" in chamadas[-1][0] and chamadas[-1][1]["x-goog-api-key"] == "y"
+    # se a IA falhar, a vaga ainda recebe a análise local
+    def quebra(*a):
+        raise TimeoutError()
+    monkeypatch.setattr(an, "_post_json", quebra)
+    r = an.analisar_lote(perfil, [vaga])[0]
+    assert "falhou" in r["motor"] and not r["ia"]

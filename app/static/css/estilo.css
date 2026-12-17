@@ -1,0 +1,78 @@
+/* Job Hunter — identidade Espresso aplicada a um produto
+   espresso para estrutura, névoa para o fundo, lavanda para ação, areia para destaque,
+   verde e rosé só para sinalizar força e lacuna. */
+:root {
+  --espresso: #302A24;
+  --grafite: #3A332C;
+  --grafite-2: #4E453C;
+  --nevoa: #EFEEE9;
+  --nevoa-2: #E4E4DE;
+  --papel: #FFFFFF;
+  --tinta: #2A241F;
+  --tinta-2: #6E655C;
+  --linha: #DEDBD3;
+  --lavanda: #8F86D6;
+  --lavanda-forte: #5E55A8;
+  --lavanda-clara: #ECEAF8;
+  --areia: #E2CFA2;
+  --areia-clara: #F5EEDC;
+  --verde: #2F7D5B;
+  --verde-claro: #E3F1EA;
+  --rose: #E08A76;
+  --rose-forte: #B4553F;
+  --rose-claro: #FAE9E4;
+  --titulo: "Archivo Black", "Arial Black", system-ui, sans-serif;
+  --texto: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 20px;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font-family: var(--texto); font-size: 15px; line-height: 1.55; color: var(--tinta); background: var(--nevoa); }
+h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
+p { margin: 0; }
+a { color: var(--lavanda-forte); }
+img { max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--lavanda); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* botões */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px;
+  border-radius: var(--r-sm); border: 1px solid transparent; font-weight: 600; font-size: 14px; cursor: pointer;
+  text-decoration: none; white-space: nowrap; transition: background .15s, border-color .15s; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-primario { background: var(--lavanda-forte); color: #fff; }
+.btn-primario:hover:not(:disabled) { background: #4C448F; }
+.btn-claro { background: var(--papel); border-color: var(--linha); color: var(--tinta); }
+.btn-claro:hover:not(:disabled) { border-color: var(--tinta-2); }
+.btn-fantasma { background: transparent; color: var(--tinta-2); padding: 0 10px; }
+.btn-fantasma:hover:not(:disabled) { color: var(--tinta); background: var(--nevoa-2); }
+.btn-grande { min-height: 52px; padding: 0 26px; font-size: 16px; border-radius: 10px; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+
+/* formulários */
+label.campo { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--tinta); }
+label.campo small { font-weight: 500; color: var(--tinta-2); }
+.entrada, select.entrada, textarea.entrada { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--linha);
+  border-radius: var(--r-sm); background: var(--papel); font-size: 15px; font-weight: 500; }
+textarea.entrada { min-height: 110px; resize: vertical; line-height: 1.5; }
+.entrada:focus { outline: none; border-color: var(--lavanda-forte); box-shadow: 0 0 0 3px var(--lavanda-clara); }
+
+/* marca */
+.marca { display: inline-flex; align-items: center; gap: 10px; font-family: var(--titulo); font-size: 19px; letter-spacing: -.01em; color: inherit; text-decoration: none; }
+.marca-icone { width: 30px; height: 30px; flex: none; }
+.credito { font-size: 12px; color: var(--tinta-2); }
+.credito a { color: inherit; font-weight: 700; }
+
+/* toast */
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; z-index: 60;
+  background: var(--espresso); color: #F1EEE8; padding: 12px 18px; border-radius: 10px; font-size: 14px; font-weight: 500;
+  max-width: calc(100% - 32px); transition: opacity .2s, transform .2s; pointer-events: none; }
+#toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+#toast.erro { background: var(--rose-forte); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

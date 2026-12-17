@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Hunter</title>
+<link rel="icon" href="/static/img/icone.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/estilo.css">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<!-- entrar / criar conta -->
+<div id="tela-auth" class="auth" hidden>
+  <aside class="auth-lado">
+    <a class="marca" href="/"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
+    <div>
+      <p class="auth-frase">Seu currículo entra. As vagas certas saem, cada uma com o porquê.</p>
+    </div>
+    <p class="credito" style="color:#B9AEA2">Desenvolvido por <a href="https://github.com/1sJESz" target="_blank" rel="noopener" style="color:#F1EEE8">1sJESz</a></p>
+  </aside>
+  <main class="auth-form">
+    <div class="auth-caixa">
+      <div class="abas" role="tablist">
+        <button role="tab" id="aba-cadastro" aria-selected="true">Criar conta</button>
+        <button role="tab" id="aba-entrar" aria-selected="false">Entrar</button>
+      </div>
+      <form id="form-auth" novalidate>
+        <h1 id="auth-titulo">Crie sua conta</h1>
+        <p class="auth-sub" id="auth-sub">Depois você envia o currículo e a primeira busca começa.</p>
+        <label class="campo" id="campo-nome">Seu nome<input class="entrada" name="nome" autocomplete="name"></label>
+        <label class="campo">E-mail<input class="entrada" name="email" type="email" autocomplete="email" required></label>
+        <label class="campo">Senha<small>mínimo de 6 caracteres</small><input class="entrada" name="senha" type="password" autocomplete="new-password" required minlength="6"></label>
+        <p class="erro-form" id="erro-auth" role="alert"></p>
+        <button class="btn btn-primario btn-grande" type="submit" id="btn-auth">Criar conta</button>
+      </form>
+    </div>
+  </main>
+</div>
+
+<!-- aplicativo -->
+<div id="tela-app" class="app" hidden>
+  <nav class="lateral" aria-label="Menu">
+    <a class="marca" href="/app#vagas"><img class="marca-icone" src="/static/img/icone.svg" alt="">Job Hunter</a>
+    <div class="menu">
+      <a href="#perfil" data-rota="perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Meu perfil</span></a>
+      <a href="#vagas" data-rota="vagas"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Vagas encontradas</span><em id="cont-vagas"></em></a>
+      <a href="#candidaturas" data-rota="candidaturas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg><span>Candidaturas</span></a>
+      <a href="#painel" data-rota="painel"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Painel</span></a>
+    </div>
+    <div class="lateral-rodape">
+      <div class="uso" id="uso-ia"></div>
+      <div class="quem"><span id="quem-nome"></span><button class="btn btn-fantasma" id="btn-sair">Sair</button></div>
+      <p class="credito">Desenvolvido por <a href="https://github.com/1sJESz" target="_blank" rel="noopener">1sJESz</a></p>
+    </div>
+  </nav>
+  <main class="conteudo" id="conteudo" tabindex="-1"></main>
+</div>
+
+<dialog id="dlg" class="dialogo"><div id="dlg-corpo"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

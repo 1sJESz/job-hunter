@@ -1,35 +1,88 @@
-# Job Hunter: SaaS e agente de candidaturas com IA
+# Job Hunter
 
 [English version](README.en.md)
 
-Aplicativo web multiusuário para gerenciar a busca de emprego, mais um agente de IA que roda todo dia sozinho e cuida da busca de emprego de ponta a ponta. Ele encontra vagas em vários sites e em posts de recrutadores, descarta duplicadas e golpes, dá duas notas para cada vaga e se candidata dentro de um limite diário. No fim, atualiza uma planilha e um painel e lê o e-mail para registrar respostas e próximas etapas.
+**Você envia o currículo. A IA caça as vagas.** O Job Hunter lê o currículo, monta o perfil profissional, procura vagas reais na Gupy, no LinkedIn e em sites de trabalho remoto e explica, vaga por vaga, onde a pessoa é forte, o que falta e qual a chance de se destacar.
 
-**Demonstração online:** https://1sjesz.github.io/job-hunter/ (modo demonstração, com dados fictícios salvos só no seu navegador)
+<!-- LINK_SITE -->
 
-Criei este projeto para a minha própria busca de emprego, como analista de qualidade e dados, e o usei de verdade por quase um mês.
+![Página inicial](docs/img/site_inicio.png)
 
-![Painel do aplicativo](docs/img/app_painel.png)
+## Como funciona para quem usa
 
-## O problema
+1. **Cria a conta e envia o currículo em PDF.** A IA lê experiência, ferramentas, idiomas e resultados e monta o perfil: resumo, senioridade, cargos-alvo (os termos que a busca digita nos sites), competências e a "combinação rara" que poucas pessoas têm. Tudo fica editável.
+2. **Clica em Buscar vagas.** A busca consulta várias fontes ao mesmo tempo e a tela mostra o andamento de cada uma.
+3. **Recebe as vagas já analisadas.** Para cada uma: resumo da vaga em duas frases, pontos fortes e pontos de atenção, requisitos atendidos ou não com a evidência do currículo, palavras-chave para o currículo, índice de match de 0 a 100 com a conta aberta e chance de destaque de 1 a 5.
+4. **Decide e acompanha.** Salva a vaga, gera a mensagem de candidatura com IA, move no quadro (salvas, candidatadas, entrevista, proposta, encerradas) e exporta tudo para o Excel.
 
-Buscar emprego consome horas por dia. As vagas boas ficam espalhadas entre dezenas de sites, posts e e-mails, aparecem repetidas e algumas são golpe. Quando a vaga certa aparece, ela já tem centenas de candidatos.
+![Vagas encontradas](docs/img/app_vagas.png)
 
-## A solução
+| Detalhe de uma vaga | No celular |
+|---|---|
+| ![Detalhe](docs/img/app_vaga_detalhe.png) | ![Celular](docs/img/app_celular.png) |
 
-Uma tarefa agendada no Claude, guiada por um prompt versionado, que repete todo dia o mesmo processo e registra cada passo:
+## Onde a busca procura
 
-1. **Busca profunda:** Indeed, LinkedIn (vagas e publicações), Gupy, sites de vagas remotas, páginas de carreira e X. Tem metas mínimas por rodada (500 resultados triados, 40 vagas verificadas).
-2. **Verificação:** toda vaga é aberta numa URL real. Encerradas, sem data e golpes saem.
-3. **Duplicadas:** uma chave normaliza empresa, título e ID, para a mesma vaga em plataformas diferentes contar uma vez só.
-4. **Duas notas, calculadas em código:**
-   - **Índice de match (0 a 100):** cargo, ferramentas, salário frente ao piso, modelo e local, senioridade e idioma, com penalidades e tetos. Cada vaga mostra o cálculo detalhado.
-   - **Chance de ser a única candidata (1 a 5):** número de candidatos, frescor da vaga, origem (posts e páginas de carreira valem mais) e o quanto a vaga pede a combinação rara do perfil.
-   - A fila de candidaturas é ordenada por **índice × chance**.
-5. **Candidatura:** e-mail com o currículo certo e um texto feito só com "frases-prova" (fatos reais extraídos do currículo), mais candidatura simplificada no LinkedIn e na Gupy. Limite de 25 por dia. O que exige conta, CAPTCHA ou teste vai para uma lista com o texto pronto.
-6. **Acompanhamento:** planilha (fonte da verdade), painel, relatório HTML diário e varredura do Gmail que classifica respostas (entrevista, etapa pendente, negativa).
-7. **Recuperação de falhas:** a janela de busca começa na última rodada concluída, então uma rodada que falhou é coberta pela seguinte.
+| Fonte | O que traz | Precisa de chave? |
+|---|---|---|
+| Gupy | Vagas de empresas brasileiras, com a descrição completa | Não |
+| LinkedIn | Vagas públicas, com o número de candidatos (só páginas públicas, sem login) | Não |
+| Remotive e Jobicy | Vagas remotas internacionais; só entram as que aceitam quem mora no Brasil | Não |
+| Adzuna e Jooble | Agregadores com vagas brasileiras | Sim, grátis |
 
-Detalhes em [docs/arquitetura.md](docs/arquitetura.md).
+A busca junta tudo, tira as duplicadas (a mesma vaga em dois sites conta uma vez), descarta o que a pessoa já viu, filtra por modelo de trabalho e cidade e só então manda as melhores para a IA.
+
+## A IA, de graça
+
+O servidor usa o primeiro provedor que encontrar configurado:
+
+| Provedor | Custo | Variável |
+|---|---|---|
+| Google Gemini | Grátis, sem cartão (aistudio.google.com) | `GEMINI_API_KEY` |
+| Groq | Grátis, sem cartão | `GROQ_API_KEY` |
+| OpenRouter | Modelos `:free` | `OPENROUTER_API_KEY` |
+| Anthropic | Pago | `ANTHROPIC_API_KEY` (e `pip install anthropic`) |
+
+- **Gasto controlado:** as vagas vão para a IA em lotes de 5 e cada conta tem um limite diário de chamadas. Se a cota do Gemini acabar, o servidor troca para o modelo reserva.
+- **Sem IA, continua funcionando:** a análise por palavras-chave responde no mesmo formato, e a tela avisa qual análise foi usada.
+- **Notas em código:** a IA dá as notas parciais e o índice final sai sempre de `scoring/scoring.py`, com pesos fixos e auditáveis.
+
+## Colocar online de graça
+
+1. **IA:** em aistudio.google.com, clique em *Get API key* e crie a chave.
+2. **Banco:** em neon.tech, crie um projeto e copie a *connection string* (`postgresql://...`).
+3. **Servidor:** em render.com, entre com o GitHub, clique em *New*, depois em *Blueprint* e escolha este repositório. Cole a chave em `GEMINI_API_KEY` e a connection string em `DATABASE_URL`.
+
+O `render.yaml` já traz o resto. No plano grátis do Render, o site dorme depois de uns 15 minutos sem uso e o primeiro acesso seguinte leva cerca de um minuto.
+
+## Rodar no computador
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q            # testes das notas, das fontes e da API
+uvicorn app.main:app --reload  # abra http://127.0.0.1:8000
+```
+
+Sem `DATABASE_URL`, o app usa SQLite. Sem chave de IA, usa a análise por palavras-chave.
+
+## Como é por dentro
+
+FastAPI, Postgres ou SQLite, HTML, CSS e JavaScript sem framework, `pypdf` para o currículo e `openpyxl` para o Excel. Arquitetura em [docs/arquitetura_app.md](docs/arquitetura_app.md).
+
+| Pasta | Conteúdo |
+|---|---|
+| `app/fontes.py` | Conectores dos sites de vagas |
+| `app/busca.py` | Busca em segundo plano, com progresso ao vivo |
+| `app/analise.py` | Prompts, provedores de IA e análise local |
+| `app/main.py` | API, contas e exportação para Excel |
+| `app/static/` | Página inicial e aplicativo |
+| `scoring/` | Índice de match e chance de destaque |
+| `tests/` | Testes com fontes simuladas, isolamento entre contas e leitura dos sites |
+| `prompts/`, `dashboard/` | O agente agendado que deu origem ao projeto |
+
+## A origem: um agente que rodou de verdade
+
+Antes do site, o Job Hunter foi um agente de IA agendado no Claude que fez a minha própria busca de emprego por quase um mês: buscava, verificava, pontuava, se candidatava dentro de um limite diário e lia o e-mail para registrar respostas.
 
 ## Resultados reais (22/11 a 17/12/2026)
 
@@ -43,27 +96,6 @@ Detalhes em [docs/arquitetura.md](docs/arquitetura.md).
 
 Mais em [docs/metricas.md](docs/metricas.md).
 
-## O que está neste repositório
-
-| Pasta | Conteúdo |
-|---|---|
-| `app/` | Aplicativo web: API FastAPI (`main.py`) e interface (`static/index.html`) |
-| `prompts/` | Prompt atual (rev. 6) com marcadores no lugar dos dados pessoais, e o script que preenche os marcadores a partir de um `.env` |
-| `scoring/` | Cálculo do índice de match e da chance de ser a única candidata |
-| `tests/` | Testes das notas e da API, incluindo isolamento entre contas (`pytest`) |
-| `dashboard/` | Gerador do relatório HTML autocontido e do cartão de gráficos |
-| `data/` | Vagas fictícias para rodar o exemplo |
-| `examples/` | Relatório e gráficos gerados a partir dos dados fictícios |
-| `docs/` | Arquitetura, decisões e limites, histórico de versões do prompt, métricas e identidade visual |
-
-## Como rodar o exemplo
-
-```bash
-pip install -r requirements-dev.txt
-python -m pytest -q
-python -m dashboard.gerar_relatorio data/vagas_exemplo.json examples
-```
-
 ## Como usar o agente
 
 1. Copie `config.example.env` para `.env` e preencha (planilha, pasta do Drive, currículos, cidade).
@@ -71,79 +103,23 @@ python -m dashboard.gerar_relatorio data/vagas_exemplo.json examples
 3. Crie uma tarefa agendada no Claude com os conectores Gmail, Google Sheets, Google Drive e Indeed, e cole o prompt.
 4. Para LinkedIn e Gupy, entre uma vez nas duas plataformas no navegador do app Claude. O agente nunca digita senha.
 
-## O aplicativo web (SaaS)
+## Próximos passos
 
-Além do agente, o projeto tem um **aplicativo web multiusuário** em `app/`: cada pessoa cria a sua conta, define o próprio perfil (pisos salariais, frases-prova, combinação rara) e gerencia as próprias vagas. Os dados de uma conta ficam isolados das outras.
-
-![Quadro de candidaturas](docs/img/app_quadro.png)
-
-| Tela | O que faz |
-|---|---|
-| Painel | Indicadores (vagas, candidaturas, entrevistas, taxa de resposta, índice médio), lista "candidatar primeiro" por índice × chance, funil por status e distribuição da chance de 1 a 5 |
-| Vagas | Cole o anúncio e clique em "Analisar com meu currículo": a IA compara a vaga com o seu currículo, lista requisitos atendidos e faltando, pontos fortes e fracos, palavras-chave e dicas, e preenche as notas sozinha. Lista filtrável por status e bloqueio de vaga duplicada |
-| Candidaturas | Quadro kanban (Nova, Na fila, Candidatada, Entrevista, Proposta, Recusada, Não funciona) com arrastar e soltar |
-| Perfil | Envio do currículo (PDF ou texto), pisos por tipo de contrato, limite diário, frases-prova e combinação rara do perfil |
-
-### Análise automática com IA
-
-O servidor manda o currículo e a vaga para um modelo de IA (Gemini ou Groq, que têm camada gratuita, OpenRouter ou Claude) com um prompt que proíbe inventar experiência e pede uma resposta em JSON: notas parciais, requisitos (sim, parcial, não, com a evidência do currículo), pontos fortes e fracos, penalidades, palavras-chave que faltam e dicas. A resposta passa por uma validação (`app/analise.py`, função `limpar`) que corta valores fora da faixa, e as notas entram no mesmo motor de índice e chance. Sem chave de API, o app usa uma análise local por palavras-chave, para nunca ficar sem resposta.
-
-```bash
-export GEMINI_API_KEY="sua-chave-gratis"  # ou GROQ_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY
-# sem nenhuma chave, o app usa a análise local por palavras-chave
-```
-
-Por baixo: API REST em **FastAPI**, banco **Postgres** em produção (SQLite no desenvolvimento), com isolamento por usuário e limite diário de análises por IA, senhas com PBKDF2 e sessões por token, e o mesmo motor de notas testado em `scoring/` calculando tudo no servidor. A interface é uma página única em HTML, CSS e JavaScript na identidade Espresso, que funciona no celular. Sem servidor, ela abre em modo demonstração, com dados fictícios salvos só no navegador.
-
-```bash
-pip install -r requirements.txt
-uvicorn app.main:app --reload   # abra http://127.0.0.1:8000
-```
-
-### Colocar online de graça (com IA e dados guardados)
-
-Tudo abaixo tem plano gratuito e não pede cartão no momento em que escrevo; confira os limites atuais em cada site.
-
-1. **IA:** crie uma chave gratuita do Gemini em [aistudio.google.com](https://aistudio.google.com) ("Get API key").
-2. **Banco:** crie um Postgres gratuito no [Neon](https://neon.tech) e copie a connection string.
-3. **Servidor:** no [Render](https://render.com), entre com o GitHub, clique em New > Blueprint e escolha este repositório. O `render.yaml` já traz os comandos. Preencha `GEMINI_API_KEY` e `DATABASE_URL` e publique.
-
-Provedores de IA aceitos (o primeiro com chave é usado, ou o que `JOBHUNTER_IA` indicar): `GEMINI_API_KEY` (grátis), `GROQ_API_KEY` (grátis), `OPENROUTER_API_KEY` (modelos ":free") e `ANTHROPIC_API_KEY` (pago). Cada conta usa a IA até `JOBHUNTER_LIMITE_IA_DIA` vezes por dia (padrão 10) e depois cai na análise local. Sem `DATABASE_URL`, o app usa SQLite, que no plano grátis do Render se perde a cada reinício.
-
-Na demonstração do GitHub Pages, quem quiser IA sem servidor pode colar a própria chave gratuita do Gemini no Perfil: ela fica só no navegador da pessoa e vai direto para o Google.
-
-### O que falta para um SaaS comercial
-
-| Peça | Situação |
-|---|---|
-| Contas, login e dados isolados por usuário | Feito |
-| Motor de regras e notas no servidor, com testes | Feito |
-| Interface web responsiva | Feita |
-| Banco Postgres em produção | Feito (backups dependem do provedor) |
-| Limite diário de análises por IA por conta | Feito |
-| Cobrança por assinatura (Stripe) e planos | A fazer |
-| Ler o currículo e comparar com cada vaga por IA | Feito |
-| Importar vagas por link | A fazer (hoje cola-se o texto do anúncio) |
-| Candidaturas só por canais oficiais (e-mail e APIs de ATS) | A fazer |
-
-## Identidade visual
-
-Relatório, gráficos e painel seguem a identidade "Espresso Editorial" (fundo #302A24, Lavanda #8F86D6, Rosé #E08A76, Areia #E2CFA2, títulos em Archivo Black e texto em Montserrat). Arquivos em [docs/identidade/](docs/identidade/): guia em HTML, estilo para matplotlib e tema para Power BI.
-
-![Cartão de gráficos](docs/img/cartao_graficos.png)
+- Busca automática diária, com aviso por e-mail das vagas acima de 80%.
+- Candidatura por e-mail com o currículo certo, quando o anúncio pede e-mail.
+- Leitura do Gmail (com autorização da pessoa) para marcar respostas e entrevistas no quadro.
 
 ## Decisões e limites
 
-- A IA não escreve sobre a candidata nada que não esteja nas frases-prova tiradas do currículo.
-- As notas têm pesos fixos em código, para serem auditáveis e comparáveis entre rodadas.
-- O agente nunca digita senha, cria conta, resolve CAPTCHA, paga taxa ou envia documento pessoal.
-- O LinkedIn proíbe automação nos termos de uso. O limite diário e o registro de tudo reduzem o risco, mas quem usar deve avaliar o risco para a própria conta.
+- A IA nunca escreve sobre a pessoa algo que não esteja no currículo.
+- As notas têm pesos fixos em código, para serem auditáveis e comparáveis.
+- O LinkedIn é lido só pelas páginas públicas, em baixo volume. O app não entra na conta de ninguém nem se candidata sozinho no LinkedIn, que proíbe automação nos termos de uso.
 
-Mais em [docs/decisoes_e_limites.md](docs/decisoes_e_limites.md) e a evolução do prompt em [docs/historico_de_versoes.md](docs/historico_de_versoes.md).
+Mais em [docs/decisoes_e_limites.md](docs/decisoes_e_limites.md) e a evolução em [docs/historico_de_versoes.md](docs/historico_de_versoes.md).
 
-## Competências que o projeto mostra
+## Identidade visual
 
-Desenho de processo de ponta a ponta, melhoria contínua (PDCA a cada versão do prompt), definição de métricas e regras de negócio, Python com testes, visualização de dados e IA aplicada com controles de qualidade.
+Site, relatório e gráficos seguem a identidade "Espresso Editorial": espresso #302A24, lavanda #8F86D6, areia #E2CFA2, rosé #E08A76, títulos em Archivo Black e texto em Montserrat. Arquivos em [docs/identidade/](docs/identidade/).
 
 ## Autora
 

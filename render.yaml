@@ -1,5 +1,5 @@
-# Publicação com um clique no Render (New > Blueprint > escolha este repositório).
-# Tudo aqui cabe em planos gratuitos: Render (servidor), Neon (Postgres) e Gemini (IA).
+# Publicação no Render: New > Blueprint > escolha este repositório.
+# Tudo cabe em planos gratuitos: Render (servidor), Neon (Postgres) e Gemini (IA do Google).
 services:
   - type: web
     name: job-hunter
@@ -11,11 +11,13 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
-      - key: GEMINI_API_KEY         # chave grátis do Google AI Studio (análise por IA)
+      - key: GEMINI_API_KEY          # chave grátis do Google AI Studio (aistudio.google.com)
         sync: false
-      - key: DATABASE_URL           # Postgres grátis (ex.: Neon) para os dados não sumirem
+      - key: DATABASE_URL            # Postgres grátis do Neon, para os dados não sumirem
         sync: false
-      - key: JOBHUNTER_LIMITE_IA_DIA
-        value: "10"
       - key: GEMINI_MODEL
         value: "gemini-2.5-flash"
+      - key: GEMINI_MODEL_RESERVA    # usado quando a cota do modelo principal acaba
+        value: "gemini-2.5-flash-lite"
+      - key: JOBHUNTER_LIMITE_IA_DIA # chamadas de IA por conta por dia
+        value: "25"
