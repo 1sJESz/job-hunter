@@ -21,8 +21,8 @@
 /* ---------------- estrutura: menu no topo + gaveta lateral de vidro fosco */
 .app { min-height: 100vh; }
 .topo-app { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 16px;
-  padding: 12px 28px; background: color-mix(in srgb, var(--fundo) 82%, transparent); backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--linha); }
+  padding: 12px 28px; background: color-mix(in srgb, var(--fundo) 64%, transparent); backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); border-bottom: 1px solid var(--linha); }
 .menu-botao svg { width: 18px; height: 18px; }
 .menu-topo { display: flex; justify-content: center; gap: 4px; }
 .menu-topo a { padding: 9px 16px; }
@@ -48,8 +48,13 @@
 .gatilho-gaveta span { width: 4px; height: 64px; margin-left: 4px; border-radius: 4px; background: var(--linha); opacity: .8; transition: opacity .2s; }
 .gatilho-gaveta:hover span { opacity: 0; }
 .gaveta { position: fixed; left: 0; top: 0; bottom: 0; width: 288px; z-index: 50; display: flex; flex-direction: column; gap: 24px; padding: 22px 16px;
-  background: color-mix(in srgb, var(--card) 58%, transparent); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  border-right: 1px solid color-mix(in srgb, var(--texto) 14%, transparent); box-shadow: var(--sombra);
+  /* Vidro fosco: fundo meio transparente + desfoque do que está atrás + brilho suave no topo */
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--texto) 9%, transparent), transparent 42%),
+    color-mix(in srgb, var(--card) 40%, transparent);
+  backdrop-filter: blur(22px) saturate(1.5); -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  border-right: 1px solid color-mix(in srgb, var(--texto) 18%, transparent);
+  box-shadow: var(--sombra), inset -1px 0 0 color-mix(in srgb, var(--texto) 8%, transparent);
   transform: translateX(calc(-100% - 12px)); transition: transform .28s cubic-bezier(.2,.7,.2,1); }
 .gatilho-gaveta:hover ~ .gaveta, .gaveta:hover, .gaveta:focus-within, .gaveta.aberta { transform: none; }
 .gaveta-pessoa { display: flex; align-items: center; gap: 14px; padding: 4px 6px; }
@@ -58,6 +63,7 @@
 .gaveta-pessoa .avatar { box-shadow: 0 0 0 3px var(--rose); }
 .menu-gaveta { flex-direction: column; gap: 4px; }
 .menu-gaveta a { padding: 11px 14px; }
+.menu-gaveta a:hover { background: color-mix(in srgb, var(--texto) 8%, transparent); }
 .menu-gaveta em { margin-left: auto; }
 .gaveta-rodape { margin-top: auto; display: grid; gap: 14px; padding: 0 6px; }
 .gaveta-rodape .btn { width: 100%; }
@@ -273,8 +279,8 @@ details.detalhes[open] summary::before { content: "−"; }
   .topo-app .marca-icone { width: 28px; height: 28px; }
   .gatilho-gaveta { display: none; }
   .menu-celular { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--card) 88%, transparent);
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--linha); }
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--card) 62%, transparent);
+    backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); border-top: 1px solid var(--linha); }
   .menu-celular a { flex-direction: column; gap: 3px; padding: 8px 4px; font-size: 11px; text-align: center; border-radius: 16px; justify-content: center; }
   .menu-celular em { position: absolute; top: 2px; right: 14%; font-size: 10.5px; padding: 0 6px; }
   .conteudo { padding: 18px 16px 112px; }
@@ -333,3 +339,10 @@ details.detalhes[open] summary::before { content: "−"; }
 /* ---------------- foto ou desenho no perfil */
 .foto-perfil { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
 .foto-perfil .acoes { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* Navegador sem desfoque (backdrop-filter): volta para fundo sólido, para o texto continuar legível */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .gaveta { background: var(--card); }
+  .topo-app { background: var(--fundo); }
+  .menu-celular { background: var(--card); }
+}
