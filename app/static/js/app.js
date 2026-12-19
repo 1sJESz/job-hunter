@@ -69,7 +69,67 @@ function toast(msg, erro = false) {
   toast._t = setTimeout(() => (t.className = ""), 4200);
 }
 
+/* ---------------- carregando: barra no topo, aviso com tempo estimado e caixas "lendo" com contagem */
+// Tempo médio (segundos) de cada chamada; vale para a estimativa mostrada ao usuário.
+const ESTIMATIVA = [[/\/api\/ats\/adaptar/, 25], [/\/api\/ats\/exportar/, 4], [/\/api\/ats/, 10], [/\/api\/curriculo/, 20],
+  [/\/api\/buscas?/, 6], [/\/carta/, 15], [/\/api\/vagas\/manual/, 15], [/.*/, 3]];
+const estimar = (c) => ESTIMATIVA.find(([re]) => re.test(c))[1];
+const CARGA = { ativas: 0, inicio: 0, est: 3, timer: null, primeira: true };
+function htmlLendo(msg, seg) {
+  return `<div class="lendo" data-est="${seg}" data-ini="${Date.now()}"><span class="giro"></span><div class="lendo-txt"><div>${msg}</div>
+    <div class="lendo-barra"><i></i></div><small class="lendo-tempo">${L(`cerca de ${seg} s`, `about ${seg} s`)}</small></div></div>`;
+}
+function atualizarCargas() {
+  const agora = Date.now();
+  document.querySelectorAll(".lendo[data-est]").forEach((n) => {
+    const est = +n.dataset.est, pass = (agora - +n.dataset.ini) / 1000;
+    const pct = Math.min(95, (pass / est) * 90);
+    const b = n.querySelector(".lendo-barra i"); if (b) b.style.width = pct + "%";
+    const tt = n.querySelector(".lendo-tempo");
+    if (tt) tt.textContent = pass < est ? L(`faltam cerca de ${Math.ceil(est - pass)} s`, `about ${Math.ceil(est - pass)} s left`)
+      : pass < est * 3 ? L("quase lá, a IA está terminando...", "almost there, the AI is finishing...")
+      : L("está demorando mais que o normal; o servidor gratuito pode estar acordando (até 1 min)", "taking longer than usual; the free server may be waking up (up to 1 min)");
+  });
+  const g = $("#carga");
+  if (g && CARGA.ativas > 0) {
+    const pass = (agora - CARGA.inicio) / 1000;
+    g.querySelector("i").style.width = Math.min(92, 10 + (pass / CARGA.est) * 80) + "%";
+    const aviso = $("#carga-aviso");
+    const temCaixa = [...document.querySelectorAll(".lendo[data-est]")].some((n) => n.offsetParent !== null && !n.closest(".pagina-carregando"));
+    if (pass > 0.8 && !temCaixa) {
+      aviso.classList.add("on");
+      aviso.querySelector("span").textContent = pass > 8 && CARGA.primeira
+        ? L("Acordando o servidor gratuito... o primeiro acesso leva até 1 min", "Waking up the free server... the first visit takes up to 1 min")
+        : pass < CARGA.est ? L(`Carregando... cerca de ${Math.ceil(CARGA.est - pass)} s`, `Loading... about ${Math.ceil(CARGA.est - pass)} s`)
+        : L("Carregando... quase lá", "Loading... almost there");
+    } else aviso.classList.remove("on");
+  }
+}
+setInterval(atualizarCargas, 250);
+function cargaInicio(caminho) {
+  if (CARGA.ativas++ === 0) { CARGA.inicio = Date.now(); CARGA.est = estimar(caminho); const g = $("#carga"); if (g) { g.classList.add("on"); g.querySelector("i").style.width = "10%"; } }
+  else CARGA.est = Math.max(CARGA.est, estimar(caminho));
+}
+function cargaFim() {
+  if (--CARGA.ativas > 0) return;
+  CARGA.ativas = 0; CARGA.primeira = false;
+  const g = $("#carga"); if (g) { g.querySelector("i").style.width = "100%"; setTimeout(() => g.classList.remove("on"), 250); }
+  $("#carga-aviso")?.classList.remove("on");
+}
+// Botão ocupado: desabilita, mostra um giro e devolve uma função para restaurar.
+function ocupar(btn) {
+  if (!btn) return () => {};
+  const html = btn.innerHTML; btn.disabled = true; btn.classList.add("ocupado");
+  btn.innerHTML = `<span class="giro giro-p"></span> ${html}`;
+  return () => { btn.disabled = false; btn.classList.remove("ocupado"); btn.innerHTML = html; };
+}
+
 async function api(caminho, { metodo = "GET", corpo, bruto = false } = {}) {
+  let r;
+  cargaInicio(caminho);
+  try { return await apiReal(caminho, { metodo, corpo, bruto }); } finally { cargaFim(); }
+}
+async function apiReal(caminho, { metodo, corpo, bruto }) {
   let r;
   try {
     r = await fetch(caminho, {
@@ -291,6 +351,8 @@ async function rotear() {
   abrirGaveta(false);
   document.title = L(...TITULOS[rota]) + " | Job Hunter";
   clearInterval(S.timer);
+  const c = $("#conteudo");
+  if (c) c.innerHTML = `<div class="pagina pagina-carregando">${htmlLendo(L(`Abrindo ${L(...TITULOS[rota])}...`, `Opening ${L(...TITULOS[rota])}...`), 3)}</div>`;
   try { await ROTAS[rota](); } catch (e) { toast(e.message, true); }
   finalizarPagina();
   $("#conteudo").focus({ preventScroll: true });
@@ -376,7 +438,7 @@ async function enviarCurriculo(arq) {
   const ehTexto = arq.type === "text/plain" || /\.(txt|md|markdown)$/i.test(arq.name);
   const area = $("#area-cv");
   $("#solta")?.classList.add("carregada");
-  area.innerHTML = `<div class="carregado-ok"><span class="ic-ok">✓</span> ${L(`${esc(arq.name)} carregado`, `${esc(arq.name)} loaded`)}</div><div class="lendo"><span class="giro"></span><div>${L(`A IA está lendo ${esc(arq.name)} e montando o seu perfil. Leva alguns segundos.`, `The AI is reading ${esc(arq.name)} and building your profile. This takes a few seconds.`)}</div></div>`;
+  area.innerHTML = `<div class="carregado-ok"><span class="ic-ok">✓</span> ${L(`${esc(arq.name)} carregado`, `${esc(arq.name)} loaded`)}</div>${htmlLendo(L(`A IA está lendo ${esc(arq.name)} e montando o seu perfil.`, `The AI is reading ${esc(arq.name)} and building your profile.`), 20)}`;
   try {
     const corpo = { nome: arq.name };
     if (ehTexto) corpo.texto = await arq.text();
@@ -824,7 +886,7 @@ $("#dlg").addEventListener("click", (e) => { if (e.target.id === "dlg") e.target
 async function abrirCarta(v) {
   const titulo = L("Mensagem de candidatura", "Cover message");
   abrirDialogo(`<div class="dlg-in"><h2>${titulo}</h2><p class="apoio">${esc(v.titulo)}, ${esc(v.empresa)}</p>
-    <div class="lendo"><span class="giro"></span>${L("Escrevendo com base no seu currículo e no anúncio...", "Writing from your résumé and the job ad...")}</div></div>`);
+    ${htmlLendo(L("Escrevendo com base no seu currículo e no anúncio...", "Writing from your résumé and the job ad..."), 15)}</div>`);
   try {
     const r = await api(`/api/vagas/${v.id}/carta`, { metodo: "POST" });
     await carregarMe();
@@ -984,6 +1046,7 @@ async function paginaAts() {
         <textarea class="entrada" id="ats-vaga" rows="7" placeholder="${L("Cole o texto da vaga para ver quais palavras-chave faltam.", "Paste the job ad to see which keywords are missing.")}"></textarea></div>
     </div>
     <div class="acoes" style="margin:18px 0"><button class="btn btn-primario" id="ats-ir">${L("Testar meu currículo", "Check my résumé")}</button></div>
+    <div id="ats-resultado"></div>
     <div class="card ats-adaptar"><div><h2>${L("Adaptar o currículo para outro idioma", "Adapt the résumé to another language")}</h2>
       <p class="apoio">${L("A IA reescreve no padrão de recrutamento do idioma, pronto para ATS e sem inventar nada. Usa o mesmo arquivo e a vaga acima, se houver.", "The AI rewrites it to that language's hiring standard, ATS-ready and without inventing anything. Uses the same file and job ad above, if any.")}</p></div>
       <div class="acoes">${[["en", "🇺🇸 English"], ["es", "🇪🇸 Español"], ["pt", "🇧🇷 Português"]].map(([k, n]) => `<button class="btn btn-sec" data-adaptar="${k}">${n}</button>`).join("")}</div></div>
@@ -995,7 +1058,7 @@ async function paginaAts() {
       <textarea class="entrada" id="voz-texto" rows="6" placeholder="${L("Sua fala aparece aqui. Você também pode digitar ou corrigir.", "Your speech shows up here. You can also type or fix it.")}"></textarea>
       <div class="voz-linha"><label>${L("Currículo em", "Résumé in")} <select class="entrada" id="voz-saida"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label>
         <button class="btn btn-primario" id="voz-gerar">${L("Gerar currículo", "Build résumé")}</button></div></div>
-    <div id="ats-resultado"></div></div>`;
+    </div>`;
   let arquivo = null;
   const zona = $("#solta-ats"), inp = $("#ats-pdf");
   const pegar = (f) => {
@@ -1027,15 +1090,17 @@ async function paginaAts() {
   $$("[data-adaptar]").forEach((b) => b.onclick = async () => {
     const corpo = await montarCorpo(); if (!corpo) return;
     corpo.idioma = b.dataset.adaptar;
-    const r = $("#ats-resultado");
-    r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("A IA está adaptando o currículo. Leva alguns segundos.", "The AI is adapting your résumé. This takes a few seconds.")}</div></div>`;
-    try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
+    const r = $("#ats-resultado"), solta = ocupar(b);
+    r.innerHTML = htmlLendo(L("A IA está adaptando o currículo.", "The AI is adapting your résumé."), 25);
+    r.scrollIntoView({ behavior: "smooth", block: "center" });
+    try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); } finally { solta(); }
   });
   $("#ats-ir").onclick = async () => {
     const corpo = await montarCorpo(); if (!corpo) return;
-    const r = $("#ats-resultado");
-    r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("Lendo como um ATS leria...", "Reading it the way an ATS would...")}</div></div>`;
-    try { desenharAts(await api("/api/ats", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
+    const r = $("#ats-resultado"), solta = ocupar($("#ats-ir"));
+    r.innerHTML = htmlLendo(L("Lendo como um ATS leria e calculando as notas por plataforma...", "Reading it the way an ATS would and scoring each platform..."), 10);
+    r.scrollIntoView({ behavior: "smooth", block: "center" });
+    try { desenharAts(await api("/api/ats", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); } finally { solta(); }
   };
   ligarVoz();
 }
@@ -1062,9 +1127,10 @@ function ligarVoz() {
   $("#voz-gerar").onclick = async () => {
     const texto = txt.value.trim();
     if (texto.length < 200) return toast(L("Fale ou escreva um pouco mais (pelo menos umas 4 frases sobre a sua experiência).", "Say or write a bit more (at least 4 sentences about your experience)."), true);
-    const r = $("#ats-resultado");
-    r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("A IA está montando o seu currículo. Leva alguns segundos.", "The AI is building your résumé. This takes a few seconds.")}</div></div>`;
-    try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo: { texto, idioma: $("#voz-saida").value } })); r.scrollIntoView({ behavior: "smooth" }); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
+    const r = $("#ats-resultado"), solta = ocupar($("#voz-gerar"));
+    r.innerHTML = htmlLendo(L("A IA está montando o seu currículo.", "The AI is building your résumé."), 25);
+    r.scrollIntoView({ behavior: "smooth", block: "center" });
+    try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo: { texto, idioma: $("#voz-saida").value } })); } catch (e) { r.innerHTML = ""; toast(e.message, true); } finally { solta(); }
   };
 }
 const ROT_CV = { en: ["Summary", "Experience", "Education", "Certifications", "Skills", "Languages"],
