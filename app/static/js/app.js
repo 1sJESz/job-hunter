@@ -356,9 +356,9 @@ const lerFichas = (box) => $$(".ficha", box).map((f) => f.dataset.v);
 function zonaCurriculo() {
   return `<label class="solta" id="solta" tabindex="0">
     ${icone.upload}<h2>${L("Arraste o currículo aqui", "Drop your résumé here")}</h2>
-    <p>${L("PDF com texto (não escaneado), até 5 MB.", "Text-based PDF (not scanned), up to 5 MB.")}</p>
-    <span class="btn btn-primario">${L("Escolher arquivo PDF", "Choose PDF file")}</span>
-    <input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr">
+    <p>${L("PDF com texto, Word (.docx), Markdown (.md) ou texto (.txt), até 5 MB.", "Text-based PDF, Word (.docx), Markdown (.md) or text (.txt), up to 5 MB.")}</p>
+    <span class="btn btn-primario">${L("Escolher arquivo", "Choose file")}</span>
+    <input type="file" id="arquivo-cv" accept=".pdf,.docx,.md,.txt" class="sr">
   </label>`;
 }
 function ligarCurriculo() {
@@ -373,9 +373,10 @@ function ligarCurriculo() {
 
 async function enviarCurriculo(arq) {
   if (arq.size > 5 * 1024 * 1024) return toast(L("O arquivo passa de 5 MB. Envie uma versão menor do PDF.", "The file is over 5 MB. Upload a smaller PDF."), true);
-  const ehTexto = arq.type === "text/plain" || /\.txt$/i.test(arq.name);
+  const ehTexto = arq.type === "text/plain" || /\.(txt|md|markdown)$/i.test(arq.name);
   const area = $("#area-cv");
-  area.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L(`A IA está lendo ${esc(arq.name)} e montando o seu perfil. Leva alguns segundos.`, `The AI is reading ${esc(arq.name)} and building your profile. This takes a few seconds.`)}</div></div>`;
+  $("#solta")?.classList.add("carregada");
+  area.innerHTML = `<div class="carregado-ok"><span class="ic-ok">✓</span> ${L(`${esc(arq.name)} carregado`, `${esc(arq.name)} loaded`)}</div><div class="lendo"><span class="giro"></span><div>${L(`A IA está lendo ${esc(arq.name)} e montando o seu perfil. Leva alguns segundos.`, `The AI is reading ${esc(arq.name)} and building your profile. This takes a few seconds.`)}</div></div>`;
   try {
     const corpo = { nome: arq.name };
     if (ehTexto) corpo.texto = await arq.text();
@@ -432,7 +433,7 @@ async function paginaPerfil(usarCache = false) {
 
     <div class="card secao"><div class="arquivo"><div><b>${esc(p.curriculo_nome || L("Currículo", "Résumé"))}</b><br>
       <span>${L(`${p.curriculo_caracteres.toLocaleString(LOC())} caracteres lidos`, `${p.curriculo_caracteres.toLocaleString(LOC())} characters read`)}${p.atualizado_em ? L(", atualizado em ", ", updated on ") + new Date(p.atualizado_em).toLocaleDateString(LOC()) : ""}</span></div>
-      <label class="btn btn-sec">${L("Trocar currículo", "Replace résumé")}<input type="file" id="arquivo-cv" accept=".pdf,.txt,application/pdf,text/plain" class="sr"></label></div>
+      <label class="btn btn-sec">${L("Trocar currículo", "Replace résumé")}<input type="file" id="arquivo-cv" accept=".pdf,.docx,.md,.txt" class="sr"></label></div>
       ${S.removidos && Object.keys(S.removidos).length ? `<p class="aviso-anon">${L("Para sua privacidade, removemos do texto salvo:", "For your privacy, we removed from the saved text:")} ${Object.entries(S.removidos).map(([k, n]) => `${n} ${L({ email: "e-mail", telefone: "telefone", cpf: "CPF", cep: "CEP", link: "link" }[k], { email: "email", telefone: "phone", cpf: "CPF", cep: "postcode", link: "link" }[k])}`).join(", ")}.</p>` : ""}
       <div id="area-cv" style="margin-top:12px"></div></div>
 
@@ -976,8 +977,8 @@ async function paginaAts() {
       <p>${L("Veja o currículo como os sistemas de triagem leem: Gupy, Indeed, InfoJobs, LinkedIn e os usados por empresas de fora (Workday, Greenhouse, Lever).", "See your résumé the way screening systems read it: Gupy, Indeed, InfoJobs, LinkedIn and the ones companies abroad use (Workday, Greenhouse, Lever).")} ${dica("ats")}</p></div></div>
     <div class="ats-entrada">
       <div class="card"><h2>${L("1. Currículo", "1. Résumé")}</h2>
-        <label class="solta solta-ats" id="solta-ats" tabindex="0">${icone.upload}<b>${L("Arraste o PDF aqui ou clique", "Drop the PDF here or click")}</b><small id="ats-arq">${L("O arquivo é lido e descartado, não fica guardado.", "The file is read and discarded, never stored.")}</small>
-          <input type="file" id="ats-pdf" accept=".pdf,application/pdf" class="sr"></label>
+        <label class="solta solta-ats" id="solta-ats" tabindex="0"><span class="ic-envio">${icone.upload}</span><span class="ic-ok" aria-hidden="true">✓</span><b id="ats-tit">${L("Arraste o currículo aqui ou clique", "Drop your résumé here or click")}</b><small id="ats-arq">${L("PDF, Word, Markdown ou texto. O arquivo é lido e descartado.", "PDF, Word, Markdown or text. The file is read and discarded.")}</small>
+          <input type="file" id="ats-pdf" accept=".pdf,.docx,.md,.txt" class="sr"></label>
         ${S.me?.tem_curriculo ? `<label class="marcar"><input type="checkbox" id="ats-salvo"> ${L("Usar o currículo salvo no meu perfil (sem checar contato)", "Use the résumé saved in my profile (contact not checked)")}</label>` : ""}</div>
       <div class="card"><h2>${L("2. Vaga (opcional)", "2. Job ad (optional)")} ${dica("palavras")}</h2>
         <textarea class="entrada" id="ats-vaga" rows="7" placeholder="${L("Cole o texto da vaga para ver quais palavras-chave faltam.", "Paste the job ad to see which keywords are missing.")}"></textarea></div>
@@ -986,20 +987,41 @@ async function paginaAts() {
     <div class="card ats-adaptar"><div><h2>${L("Adaptar o currículo para outro idioma", "Adapt the résumé to another language")}</h2>
       <p class="apoio">${L("A IA reescreve no padrão de recrutamento do idioma, pronto para ATS e sem inventar nada. Usa o mesmo arquivo e a vaga acima, se houver.", "The AI rewrites it to that language's hiring standard, ATS-ready and without inventing anything. Uses the same file and job ad above, if any.")}</p></div>
       <div class="acoes">${[["en", "🇺🇸 English"], ["es", "🇪🇸 Español"], ["pt", "🇧🇷 Português"]].map(([k, n]) => `<button class="btn btn-sec" data-adaptar="${k}">${n}</button>`).join("")}</div></div>
+    <div class="card ats-voz"><h2>${L("Criar um currículo falando", "Create a résumé by talking")}</h2>
+      <p class="apoio">${L("Conte sua trajetória em voz alta (cargos, empresas, datas, ferramentas e resultados). Revise o texto e a IA monta um currículo pronto para ATS, só com o que você disse.", "Tell your career story out loud (roles, companies, dates, tools and results). Review the text and the AI builds an ATS-ready résumé using only what you said.")}</p>
+      <div class="voz-linha"><label>${L("Idioma da fala", "Speech language")} <select class="entrada" id="voz-lingua"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label>
+        <button class="btn btn-sec" id="voz-gravar">${L("🎙️ Começar a falar", "🎙️ Start talking")}</button></div>
+      <small class="apoio" id="voz-estado"></small>
+      <textarea class="entrada" id="voz-texto" rows="6" placeholder="${L("Sua fala aparece aqui. Você também pode digitar ou corrigir.", "Your speech shows up here. You can also type or fix it.")}"></textarea>
+      <div class="voz-linha"><label>${L("Currículo em", "Résumé in")} <select class="entrada" id="voz-saida"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label>
+        <button class="btn btn-primario" id="voz-gerar">${L("Gerar currículo", "Build résumé")}</button></div></div>
     <div id="ats-resultado"></div></div>`;
   let arquivo = null;
   const zona = $("#solta-ats"), inp = $("#ats-pdf");
-  const pegar = (f) => { arquivo = f; $("#ats-arq").textContent = f ? f.name : ""; };
+  const pegar = (f) => {
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return toast(L("O arquivo passa de 5 MB.", "The file is over 5 MB."), true);
+    arquivo = f;
+    zona.classList.remove("carregada"); void zona.offsetWidth; zona.classList.add("carregada");
+    $("#ats-tit").textContent = L("Currículo carregado", "Résumé loaded");
+    $("#ats-arq").textContent = `${f.name} · ${L("clique para trocar", "click to replace")}`;
+    const s = $("#ats-salvo"); if (s) s.checked = false;
+  };
   zona.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
   ["dragenter", "dragover"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
   ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
   zona.addEventListener("drop", (e) => pegar(e.dataTransfer.files[0]));
   inp.addEventListener("change", () => pegar(inp.files[0]));
+  const lerBase64 = (f) => new Promise((ok, falha) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => falha(new Error(L("Não consegui abrir o arquivo.", "Could not open the file."))); fr.readAsDataURL(f); });
   const montarCorpo = async () => {
     const salvo = $("#ats-salvo")?.checked;
-    if (!arquivo && !salvo) { toast(L("Escolha um PDF ou marque o currículo salvo.", "Choose a PDF or tick the saved résumé."), true); return null; }
+    if (!arquivo && !salvo) { toast(L("Escolha o arquivo do currículo ou marque o currículo salvo.", "Choose your résumé file or tick the saved résumé."), true); return null; }
     const corpo = { vaga: $("#ats-vaga").value, usar_salvo: !!salvo };
-    if (!salvo) corpo.pdf_base64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.readAsDataURL(arquivo); });
+    if (!salvo) {
+      corpo.nome = arquivo.name;
+      if (/\.(txt|md|markdown)$/i.test(arquivo.name)) corpo.texto = await arquivo.text();
+      else corpo.pdf_base64 = await lerBase64(arquivo);
+    }
     return corpo;
   };
   $$("[data-adaptar]").forEach((b) => b.onclick = async () => {
@@ -1010,13 +1032,39 @@ async function paginaAts() {
     try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
   });
   $("#ats-ir").onclick = async () => {
-    const salvo = $("#ats-salvo")?.checked;
-    if (!arquivo && !salvo) return toast(L("Escolha um PDF ou marque o currículo salvo.", "Choose a PDF or tick the saved résumé."), true);
-    const corpo = { vaga: $("#ats-vaga").value, usar_salvo: !!salvo };
-    if (!salvo) corpo.pdf_base64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.readAsDataURL(arquivo); });
+    const corpo = await montarCorpo(); if (!corpo) return;
     const r = $("#ats-resultado");
     r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("Lendo como um ATS leria...", "Reading it the way an ATS would...")}</div></div>`;
     try { desenharAts(await api("/api/ats", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
+  };
+  ligarVoz();
+}
+
+/* ---------------- currículo por voz: fala, revisa o texto e a IA monta o currículo */
+function ligarVoz() {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $("#voz-gravar"), txt = $("#voz-texto"), est = $("#voz-estado");
+  if (!btn) return;
+  if (!Rec) { btn.disabled = true; est.textContent = L("Seu navegador não tem ditado por voz (use Chrome ou Edge). Você pode digitar no campo.", "Your browser has no voice dictation (use Chrome or Edge). You can type in the box."); }
+  let rec = null, gravando = false, base = "";
+  btn.onclick = () => {
+    if (gravando) { rec.stop(); return; }
+    rec = new Rec();
+    rec.lang = { pt: "pt-BR", en: "en-US", es: "es-ES" }[$("#voz-lingua").value] || "pt-BR";
+    rec.continuous = true; rec.interimResults = true;
+    base = txt.value ? txt.value.trimEnd() + " " : "";
+    rec.onresult = (e) => { let fala = ""; for (let i = 0; i < e.results.length; i++) fala += e.results[i][0].transcript + " "; txt.value = base + fala.trim(); };
+    rec.onerror = (e) => { est.textContent = e.error === "not-allowed" ? L("Permita o uso do microfone para ditar.", "Allow microphone access to dictate.") : L("O ditado parou. Clique para continuar.", "Dictation stopped. Click to continue."); };
+    rec.onend = () => { gravando = false; btn.classList.remove("gravando"); btn.textContent = L("🎙️ Continuar falando", "🎙️ Keep talking"); };
+    rec.start(); gravando = true; btn.classList.add("gravando"); btn.textContent = L("⏹ Parar", "⏹ Stop");
+    est.textContent = L("Ouvindo... fale seus cargos, empresas, datas, ferramentas e resultados.", "Listening... say your roles, companies, dates, tools and results.");
+  };
+  $("#voz-gerar").onclick = async () => {
+    const texto = txt.value.trim();
+    if (texto.length < 200) return toast(L("Fale ou escreva um pouco mais (pelo menos umas 4 frases sobre a sua experiência).", "Say or write a bit more (at least 4 sentences about your experience)."), true);
+    const r = $("#ats-resultado");
+    r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("A IA está montando o seu currículo. Leva alguns segundos.", "The AI is building your résumé. This takes a few seconds.")}</div></div>`;
+    try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo: { texto, idioma: $("#voz-saida").value } })); r.scrollIntoView({ behavior: "smooth" }); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
   };
 }
 const ROT_CV = { en: ["Summary", "Experience", "Education", "Certifications", "Skills", "Languages"],
@@ -1046,11 +1094,30 @@ function desenharAdaptado(cv) {
   const nome = (cv.nome || "Curriculo").normalize("NFKD").replace(/[^\w ]/g, "").trim().replace(/\s+/g, "_");
   $("#ats-resultado").innerHTML = `<div class="card"><div class="ats-plat-topo"><h2>${L("Currículo adaptado", "Adapted résumé")} · ${cv.idioma.toUpperCase()}</h2></div>
     <p class="apoio">${L("Confira cada linha antes de enviar: a IA só reescreveu o que estava no seu currículo. Ajuste o que quiser no Word.", "Check every line before sending: the AI only rewrote what was in your résumé. Edit anything in Word.")}</p>
-    <div class="acoes" style="margin:12px 0"><button class="btn btn-primario" id="cv-pdf">${L("Salvar em PDF", "Save as PDF")}</button><button class="btn btn-sec" id="cv-doc">${L("Baixar para Word (.doc)", "Download for Word (.doc)")}</button></div>
+    <div class="acoes" style="margin:12px 0"><button class="btn btn-primario" id="cv-pdf">${L("Baixar PDF", "Download PDF")}</button><button class="btn btn-sec" id="cv-doc">${L("Baixar Word (.docx)", "Download Word (.docx)")}</button></div>
     <iframe class="cv-previa" title="${L("Prévia do currículo", "Résumé preview")}"></iframe></div>`;
   const fr = $(".cv-previa"); fr.srcdoc = html;
-  $("#cv-pdf").onclick = () => { const w = window.open("", "_blank"); if (!w) return toast(L("Libere pop-ups para abrir o PDF.", "Allow pop-ups to open the PDF."), true); w.document.write(html); w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 400); };
-  $("#cv-doc").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + html], { type: "application/msword" })); a.download = `${nome}_${cv.idioma.toUpperCase()}.doc`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  const baixar = async (formato) => {
+    try {
+      const r = await fetch("/api/ats/exportar", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + S.token, "X-Lang": JH.lingua }, body: JSON.stringify({ cv, formato }) });
+      if (!r.ok) throw new Error(L("Não consegui gerar o arquivo.", "Could not create the file."));
+      const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = `${nome}_${cv.idioma.toUpperCase()}.${formato}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) { toast(e.message, true); }
+  };
+  $("#cv-pdf").onclick = () => baixar("pdf");
+  $("#cv-doc").onclick = () => baixar("docx");
+}
+function blocoComparacao(d) {
+  const a = d.anterior;
+  if (!a) return `<p class="apoio" style="margin:-4px 0 14px">${L("Este é o seu primeiro teste. No próximo, o app compara as notas com este.", "This is your first check. Next time, the app compares the scores with this one.")}</p>`;
+  const delta = (n) => (n > 0 ? `<b class="sobe">▲ ${n}</b>` : n < 0 ? `<b class="desce">▼ ${Math.abs(n)}</b>` : `<b class="igual">=</b>`);
+  const quando = new Date(a.quando).toLocaleDateString(JH.lingua === "en" ? "en-US" : "pt-BR");
+  const mudou = d.regras.filter((x) => a.regras && x.regra in a.regras && a.regras[x.regra] !== x.ok && x.ok !== null && a.regras[x.regra] !== null);
+  return `<div class="card ats-compara"><h2>${L("Comparado com o teste anterior", "Compared with your previous check")}</h2>
+    <p class="apoio">${L(`Anterior: ${esc(a.arquivo)}, em ${quando}, nota ${a.nota}.`, `Previous: ${esc(a.arquivo)}, on ${quando}, score ${a.nota}.`)}</p>
+    <div class="compara-linhas"><div><span>${L("Nota geral", "Overall score")}</span><span>${a.nota} → <b>${d.nota_geral}</b></span>${delta(d.nota_geral - a.nota)}</div>
+    ${d.plataformas.map((p) => (p.chave in (a.plataformas || {})) ? `<div><span>${esc(p.nome)}</span><span>${a.plataformas[p.chave]} → <b>${p.nota}</b></span>${delta(p.nota - a.plataformas[p.chave])}</div>` : "").join("")}</div>
+    ${mudou.length ? `<ul class="compara-regras">${mudou.map((x) => `<li class="${x.ok ? "ok" : "nao"}">${x.ok ? L("Corrigido", "Fixed") : L("Piorou", "Got worse")}: ${esc(x.rotulo)}</li>`).join("")}</ul>` : ""}</div>`;
 }
 function desenharAts(d) {
   const cor = (n) => (n >= 80 ? "var(--lavanda)" : n >= 60 ? "var(--areia)" : "var(--rose)");
@@ -1061,6 +1128,7 @@ function desenharAts(d) {
     <div class="ats-topo card">
       <div class="ats-anel" style="--p:${d.nota_geral};--c:${cor(d.nota_geral)}"><b>${d.nota_geral}</b><small>/100</small></div>
       <div><h2>${veredito(d.nota_geral)}</h2><p class="apoio">${L(`${d.aprovadas} de ${d.avaliadas} regras atendidas. A nota é a média das plataformas abaixo.`, `${d.aprovadas} of ${d.avaliadas} rules met. The score is the average of the platforms below.`)}</p></div></div>
+    ${blocoComparacao(d)}
     <div class="ats-plataformas">${d.plataformas.map((p) => `<div class="card ats-plat"><div class="ats-plat-topo"><h3>${esc(p.nome)}</h3><b style="color:${cor(p.nota)}">${p.nota}</b></div>
       <div class="trilho"><i style="width:${Math.max(4, p.nota)}%;background:${cor(p.nota)}"></i></div>
       <ul>${p.dicas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>

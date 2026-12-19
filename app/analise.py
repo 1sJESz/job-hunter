@@ -37,6 +37,33 @@ def extrair_texto_pdf(conteudo_base64: str) -> str:
     return "\n".join((p.extract_text() or "") for p in leitor.pages).strip()
 
 
+def extrair_texto_arquivo(conteudo_base64: str, nome: str = "") -> str:
+    """Texto de um currículo em PDF, Word (.docx), Markdown (.md) ou texto (.txt)."""
+    n = (nome or "").lower()
+    bruto = base64.b64decode(conteudo_base64)
+    if n.endswith(".docx") or bruto[:2] == b"PK":
+        from docx import Document
+        doc = Document(io.BytesIO(bruto))
+        partes = [p.text for p in doc.paragraphs]
+        for tabela in doc.tables:  # currículos em tabela: o ATS também lê célula por célula
+            for linha in tabela.rows:
+                partes.append(" | ".join(c.text for c in linha.cells))
+        return "\n".join(x for x in partes if x.strip()).strip()
+    if n.endswith((".md", ".txt", ".markdown")) or not bruto.startswith(b"%PDF"):
+        texto = bruto.decode("utf-8", errors="ignore")
+        return re.sub(r"[#*_`>]+", "", texto).strip()  # tira marcação do Markdown
+    return extrair_texto_pdf(conteudo_base64)
+
+
+def pdf_sem_texto(conteudo_base64: str) -> bool:
+    """PDF que só tem imagem (escaneado ou impresso com 'Microsoft Print to PDF'): nenhum ATS lê."""
+    try:
+        bruto = base64.b64decode(conteudo_base64)
+        return bruto.startswith(b"%PDF") and not extrair_texto_pdf(conteudo_base64)
+    except Exception:
+        return False
+
+
 DADOS_PESSOAIS = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
     ("link", re.compile(r"(?:https?://|www\.)\S+|\b(?:linkedin|github|instagram|facebook)\.com/\S+", re.I)),

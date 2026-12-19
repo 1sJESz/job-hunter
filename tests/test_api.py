@@ -225,3 +225,64 @@ def test_adaptar_sem_ia_avisa():
         os.environ.pop(k, None)
     r = c.post("/api/ats/adaptar", json={"texto": "Analista de qualidade. " * 20, "idioma": "es"}, headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 503
+
+
+def _cliente_convidado():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    tok = c.post("/api/auth/convidado").json()["token"]
+    return c, {"Authorization": f"Bearer {tok}", "X-Lang": "pt"}
+
+
+CV_TESTE = ("Ana Exemplo\nAnalista de Qualidade\nana@exemplo.com | (11) 90000-0000\n"
+            "Resumo\nAnalista com 7 anos em qualidade.\nExperiência\nAnalista de Qualidade, Alfa, 2022 - atual\n"
+            "- Reduzi reclamações em 18% com DMAIC\n- Painéis em Power BI e consultas SQL\n"
+            "Formação\nAnálise de Sistemas, 2023\nCompetências\nPower BI, SQL, Excel\n") * 2
+
+
+def test_ats_aceita_docx_e_md_e_compara_com_anterior():
+    import base64, io
+    from docx import Document
+    c, h = _cliente_convidado()
+    doc = Document()
+    for linha in CV_TESTE.splitlines():
+        doc.add_paragraph(linha)
+    buf = io.BytesIO(); doc.save(buf)
+    b64 = base64.b64encode(buf.getvalue()).decode()
+    r1 = c.post("/api/ats", json={"pdf_base64": b64, "nome": "cv.docx"}, headers=h)
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["anterior"] is None
+    md = "# Ana Exemplo\n\n**Resumo**\n\n" + CV_TESTE
+    r2 = c.post("/api/ats", json={"pdf_base64": base64.b64encode(md.encode()).decode(), "nome": "cv.md"}, headers=h)
+    assert r2.status_code == 200, r2.text
+    d = r2.json()
+    assert d["anterior"]["arquivo"] == "cv.docx"
+    assert d["anterior"]["nota"] == r1.json()["nota_geral"]
+    assert len(d["historico"]) == 2
+
+
+def test_pdf_sem_texto_explica_o_motivo():
+    import base64
+    from fpdf import FPDF
+    pdf = FPDF(); pdf.add_page()  # página sem texto, como o "Microsoft Print to PDF" gera
+    b64 = base64.b64encode(bytes(pdf.output())).decode()
+    c, h = _cliente_convidado()
+    r = c.post("/api/ats", json={"pdf_base64": b64, "nome": "cv.pdf"}, headers=h)
+    assert r.status_code == 422
+    assert "Print to PDF" in r.json()["detail"]
+
+
+def test_exportar_cv_em_pdf_e_word_com_texto():
+    import base64
+    from app.analise import extrair_texto_arquivo
+    c, h = _cliente_convidado()
+    cv = {"nome": "Ana Exemplo", "titulo": "Analista de Qualidade", "contatos": {"email": "ana@exemplo.com"},
+          "resumo": "Analista com 7 anos em qualidade.", "experiencias": [{"cargo": "Analista", "empresa": "Alfa",
+          "periodo": "2022 - atual", "local": "", "topicos": ["Reduzi reclamações em 18%"]}],
+          "formacao": [], "competencias": ["SQL"], "idiomas": [], "certificacoes": [], "idioma": "pt"}
+    for formato, nome in (("pdf", "cv.pdf"), ("docx", "cv.docx")):
+        r = c.post("/api/ats/exportar", json={"cv": cv, "formato": formato}, headers=h)
+        assert r.status_code == 200, r.text
+        texto = extrair_texto_arquivo(base64.b64encode(r.content).decode(), nome)
+        assert "Reduzi" in texto and "ana exemplo" in texto.lower() and "ana@exemplo.com" in texto

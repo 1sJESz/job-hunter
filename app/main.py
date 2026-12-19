@@ -28,14 +28,14 @@ from app import busca as B
 from app import contas
 from app import fontes as F
 from app.comum import HORAS_CONVIDADO, LINGUA, M, agora, limpar_expirados, usuario_atual
-from app.analise import anonimizar, analisar_lote, extrair_perfil, extrair_texto_pdf, gerar_carta, ia_disponivel, limpar, provedor
+from app.analise import anonimizar, analisar_lote, extrair_perfil, extrair_texto_arquivo, extrair_texto_pdf, pdf_sem_texto, gerar_carta, ia_disponivel, limpar, provedor
 from app.db import PG, conexao, iniciar_banco
 
 STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Encontrada", "Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada", "Descartada"]
 FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 
-app = FastAPI(title="Job Hunter", version="2.5.1")
+app = FastAPI(title="Job Hunter", version="2.6.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
 limpar_expirados(forcar=True)  # ao ligar o servidor, já apaga convidados e sessões vencidos
@@ -149,14 +149,28 @@ def put_perfil(p: PerfilIn, u=Depends(usuario_atual)):
         return perfil_publico(atual)
 
 
+SEM_TEXTO = ("Este PDF não tem texto, só imagem (acontece com PDF escaneado ou impresso pela impressora \"Microsoft Print to PDF\"). "
+             "Nenhum ATS consegue ler. Gere de novo escolhendo \"Salvar como PDF\" no destino da impressão, ou envie em Word (.docx).",
+             "This PDF has no text, only an image (scanned, or printed with \"Microsoft Print to PDF\"). No ATS can read it. "
+             "Export it again choosing \"Save as PDF\" as the destination, or upload it as Word (.docx).")
+
+
+def ler_arquivo(conteudo_base64: str, nome: str = "") -> str:
+    """Lê PDF, DOCX, MD ou TXT e explica o problema quando o arquivo não tem texto."""
+    if pdf_sem_texto(conteudo_base64):
+        raise HTTPException(422, M(*SEM_TEXTO))
+    try:
+        return extrair_texto_arquivo(conteudo_base64, nome)
+    except Exception:
+        raise HTTPException(422, M("Não consegui ler esse arquivo. Envie PDF com texto, Word (.docx), Markdown (.md) ou texto (.txt).",
+                                   "Could not read this file. Upload a text-based PDF, Word (.docx), Markdown (.md) or text (.txt)."))
+
+
 @app.post("/api/curriculo")
 def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
     texto = c.texto.strip()
     if c.pdf_base64:
-        try:
-            texto = extrair_texto_pdf(c.pdf_base64)
-        except Exception:
-            raise HTTPException(422, M("Não consegui ler esse PDF. Tente outro arquivo.", "Could not read this PDF. Try another file."))
+        texto = ler_arquivo(c.pdf_base64, c.nome)
     if len(texto) < 200:
         raise HTTPException(422, M("Não encontrei texto suficiente no currículo. Se o PDF for uma imagem escaneada, envie uma versão com texto.", "Not enough text found in the résumé. If the PDF is a scanned image, upload a text-based version."))
     texto, removidos = anonimizar(texto)  # e-mail, telefone, CPF, CEP e links saem antes de guardar ou mandar para a IA
@@ -186,6 +200,7 @@ def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
 
 class AtsIn(BaseModel):
     pdf_base64: str = ""
+    nome: str = ""
     texto: str = ""
     vaga: str = ""
     usar_salvo: bool = False
@@ -201,12 +216,9 @@ def verificar_ats(d: AtsIn, u=Depends(usuario_atual)):
             texto = B.ler_perfil(con, u["id"]).get("curriculo_texto", "")
         contato_removido = True  # o currículo salvo já está sem e-mail e telefone
     elif d.pdf_base64:
-        try:
-            texto = extrair_texto_pdf(d.pdf_base64)
-        except Exception:
-            raise HTTPException(422, M("Não consegui ler esse PDF. Se ele foi escaneado, o ATS também não vai conseguir.", "Could not read this PDF. If it was scanned, an ATS will not read it either."))
+        texto = ler_arquivo(d.pdf_base64, d.nome)
     if not texto:
-        raise HTTPException(422, M("Envie um currículo em PDF ou use o currículo salvo no perfil.", "Upload a PDF résumé or use the one saved in your profile."))
+        raise HTTPException(422, M("Envie um currículo (PDF, Word, Markdown ou texto) ou use o currículo salvo no perfil.", "Upload a résumé (PDF, Word, Markdown or text) or use the one saved in your profile."))
     with conexao() as con:
         usar_ia = B.ia_restante(con, u["id"]) > 0
         if usar_ia:
@@ -215,6 +227,16 @@ def verificar_ats(d: AtsIn, u=Depends(usuario_atual)):
     r = ats_mod.analisar(texto, d.vaga, LINGUA.get(), contato_removido, usar_ia=False)
     r["ia"] = ats_mod.revisao_ia(seguro, d.vaga, LINGUA.get()) if usar_ia else None
     r["leitura"].pop("email", None); r["leitura"].pop("telefone", None)
+    # histórico: compara com o teste anterior e guarda só o resumo (nada do texto do currículo)
+    resumo = {"quando": agora(), "arquivo": (d.nome or ("currículo salvo" if d.usar_salvo else "texto"))[:80], "nota": r["nota_geral"],
+              "plataformas": {p["chave"]: p["nota"] for p in r["plataformas"]}, "regras": {x["regra"]: x["ok"] for x in r["regras"]}}
+    with conexao() as con:
+        perfil = B.ler_perfil(con, u["id"])
+        hist = perfil.get("ats_historico", [])
+        r["anterior"] = hist[-1] if hist else None
+        perfil["ats_historico"] = (hist + [resumo])[-10:]
+        con.execute("INSERT OR REPLACE INTO perfis VALUES (?, ?)", (u["id"], json.dumps(perfil, ensure_ascii=False)))
+    r["historico"] = perfil["ats_historico"]
     return r
 
 
@@ -232,12 +254,9 @@ def adaptar_curriculo(d: AdaptarIn, u=Depends(usuario_atual)):
         with conexao() as con:
             texto = B.ler_perfil(con, u["id"]).get("curriculo_texto", "")
     elif d.pdf_base64:
-        try:
-            texto = extrair_texto_pdf(d.pdf_base64)
-        except Exception:
-            raise HTTPException(422, M("Não consegui ler esse PDF.", "Could not read this PDF."))
+        texto = ler_arquivo(d.pdf_base64, d.nome)
     if len(texto) < 200:
-        raise HTTPException(422, M("Envie um currículo em PDF com texto.", "Upload a text-based PDF résumé."))
+        raise HTTPException(422, M("O texto é curto demais para montar um currículo. Escreva ou fale um pouco mais sobre a sua experiência.", "The text is too short to build a résumé. Write or say a bit more about your experience."))
     if not ia_disponivel():
         raise HTTPException(503, M("A adaptação precisa da IA, que não está configurada neste servidor.", "Adapting needs the AI, which is not set up on this server."))
     with conexao() as con:
@@ -248,6 +267,22 @@ def adaptar_curriculo(d: AdaptarIn, u=Depends(usuario_atual)):
         return ats_mod.adaptar(texto, d.idioma, d.vaga)
     except Exception:
         raise HTTPException(502, M("A IA não respondeu agora. Tente de novo em alguns minutos.", "The AI did not respond. Try again in a few minutes."))
+
+
+class ExportarCvIn(BaseModel):
+    cv: dict
+    formato: str = "pdf"
+
+
+@app.post("/api/ats/exportar")
+def exportar_curriculo(d: ExportarCvIn, u=Depends(usuario_atual)):
+    """Gera o currículo adaptado como PDF com texto de verdade (lido por ATS) ou Word (.docx)."""
+    if d.formato not in ("pdf", "docx"):
+        raise HTTPException(422, M("Formato inválido.", "Invalid format."))
+    conteudo = ats_mod.gerar_pdf(d.cv) if d.formato == "pdf" else ats_mod.gerar_docx(d.cv)
+    nome = re.sub(r"[^A-Za-z0-9]+", "_", (d.cv.get("nome") or "Curriculo")).strip("_") + "_" + str(d.cv.get("idioma", "pt")).upper()
+    tipo = "application/pdf" if d.formato == "pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return StreamingResponse(io.BytesIO(conteudo), media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{nome}.{d.formato}"'})
 
 
 @app.get("/api/fontes")

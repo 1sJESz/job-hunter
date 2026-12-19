@@ -285,3 +285,144 @@ def adaptar(texto: str, idioma: str, vaga: str = "") -> dict:
             "formacao": lista(dados.get("formacao"), 8), "certificacoes": lista(dados.get("certificacoes"), 10),
             "competencias": lista(dados.get("competencias"), 30, 60), "idiomas": lista(dados.get("idiomas"), 6, 60),
             "contatos": contatos_do_texto(texto)}
+
+
+# ---------------------------------------------------------------- exportar o currículo adaptado
+ROTULOS_CV = {"en": ["Summary", "Experience", "Education", "Certifications", "Skills", "Languages"],
+              "es": ["Perfil", "Experiencia", "Formación", "Certificaciones", "Competencias", "Idiomas"],
+              "pt": ["Resumo", "Experiência", "Formação", "Certificações", "Competências", "Idiomas"]}
+TERRACOTA = (180, 96, 77)
+
+
+def _linha_contato(cv: dict) -> str:
+    c = cv.get("contatos") or {}
+    return " · ".join(x for x in [cv.get("local", ""), c.get("email", ""), c.get("telefone", ""), c.get("linkedin", "")] if x)
+
+
+def gerar_pdf(cv: dict) -> bytes:
+    """PDF com texto selecionável (o ATS lê), fontes padrão e uma coluna só."""
+    from fpdf import FPDF
+
+    def t(s) -> str:  # as fontes padrão do PDF usam Latin-1: troca o que não cabe
+        s = str(s or "").replace("–", "-").replace("—", "-").replace("•", "-").replace("’", "'").replace("“", '"').replace("”", '"').replace("·", "|")
+        return s.encode("latin-1", "replace").decode("latin-1")
+
+    r = ROTULOS_CV.get(cv.get("idioma"), ROTULOS_CV["en"])
+    pdf = FPDF(format="A4")
+    pdf.set_margins(18, 16, 18)
+    pdf.set_auto_page_break(True, 16)
+    pdf.add_page()
+    pdf.set_title(t(cv.get("nome", "CV")))
+    pdf.set_author(t(cv.get("nome", "")))
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.cell(0, 9, t(cv.get("nome", "")).upper(), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.set_text_color(*TERRACOTA)
+    pdf.cell(0, 7, t(cv.get("titulo", "")), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(90, 84, 76)
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.multi_cell(0, 5, t(_linha_contato(cv)), new_x="LMARGIN", new_y="NEXT")
+
+    def secao(titulo):
+        pdf.ln(3)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_text_color(*TERRACOTA)
+        pdf.cell(0, 6, t(titulo).upper(), new_x="LMARGIN", new_y="NEXT")
+        y = pdf.get_y()
+        pdf.set_draw_color(217, 210, 200)
+        pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+        pdf.ln(1.5)
+        pdf.set_text_color(43, 38, 34)
+        pdf.set_font("Helvetica", "", 10)
+
+    def texto(s):
+        pdf.multi_cell(0, 5.2, t(s), new_x="LMARGIN", new_y="NEXT")
+
+    if cv.get("resumo"):
+        secao(r[0]); texto(cv["resumo"])
+    if cv.get("experiencias"):
+        secao(r[1])
+        for e in cv["experiencias"]:
+            pdf.set_font("Helvetica", "B", 10.5)
+            pdf.cell(pdf.epw * 0.68, 6, t(e.get("cargo", "")))
+            pdf.set_font("Helvetica", "", 9.5)
+            pdf.cell(0, 6, t(e.get("periodo", "")), align="R", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", "I", 9.5)
+            pdf.cell(0, 5, t(" | ".join(x for x in [e.get("empresa", ""), e.get("local", "")] if x)), new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", "", 10)
+            for tp in e.get("topicos", []):
+                pdf.set_x(pdf.l_margin + 3)
+                pdf.multi_cell(0, 5.2, t("- " + tp), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1)
+    for i, k in ((2, "formacao"), (3, "certificacoes")):
+        if cv.get(k):
+            secao(r[i])
+            for x in cv[k]:
+                texto(x)
+    for i, k in ((4, "competencias"), (5, "idiomas")):
+        if cv.get(k):
+            secao(r[i]); texto(" | ".join(cv[k]))
+    return bytes(pdf.output())
+
+
+def gerar_docx(cv: dict) -> bytes:
+    """Word editável, com títulos simples e sem tabelas (o jeito que o ATS lê melhor)."""
+    import io as _io
+    from docx import Document
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    from docx.shared import Pt, RGBColor, Cm
+
+    r = ROTULOS_CV.get(cv.get("idioma"), ROTULOS_CV["en"])
+    doc = Document()
+    for s in doc.sections:
+        s.left_margin = s.right_margin = Cm(1.8)
+        s.top_margin = s.bottom_margin = Cm(1.6)
+    estilo = doc.styles["Normal"]
+    estilo.font.name = "Arial"
+    estilo.font.size = Pt(10.5)
+
+    def par(texto="", negrito=False, tamanho=None, cor=None, italico=False, depois=2):
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(depois)
+        run = p.add_run(texto)
+        run.bold, run.italic = negrito, italico
+        if tamanho:
+            run.font.size = Pt(tamanho)
+        if cor:
+            run.font.color.rgb = RGBColor(*cor)
+        return p
+
+    par(cv.get("nome", "").upper(), True, 20, depois=0)
+    par(cv.get("titulo", ""), True, 12, TERRACOTA, depois=0)
+    par(_linha_contato(cv), tamanho=9.5, cor=(90, 84, 76), depois=6)
+
+    def secao(titulo):
+        par(titulo.upper(), True, 10.5, TERRACOTA, depois=2)
+
+    if cv.get("resumo"):
+        secao(r[0]); par(cv["resumo"], depois=6)
+    if cv.get("experiencias"):
+        secao(r[1])
+        for e in cv["experiencias"]:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.tab_stops.add_tab_stop(Cm(17.4), WD_TAB_ALIGNMENT.RIGHT)
+            a = p.add_run(e.get("cargo", "")); a.bold = True
+            p.add_run("\t" + e.get("periodo", ""))
+            par(" | ".join(x for x in [e.get("empresa", ""), e.get("local", "")] if x), italico=True, tamanho=9.5, cor=(90, 84, 76), depois=1)
+            for tp in e.get("topicos", []):
+                b = doc.add_paragraph(tp, style="List Bullet")
+                b.paragraph_format.space_after = Pt(1)
+            par(depois=2)
+    for i, k in ((2, "formacao"), (3, "certificacoes")):
+        if cv.get(k):
+            secao(r[i])
+            for x in cv[k]:
+                par(x, depois=1)
+            par(depois=2)
+    for i, k in ((4, "competencias"), (5, "idiomas")):
+        if cv.get(k):
+            secao(r[i]); par(" | ".join(cv[k]), depois=6)
+    buf = _io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
