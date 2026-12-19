@@ -55,6 +55,12 @@
 
 ![Modo diurno, em inglês](docs/img/app_claro_en.png)
 
+## Teste ATS
+
+Antes de se candidatar, a pessoa envia o PDF e vê o currículo como os sistemas de triagem leem: nota de 0 a 100 para **Gupy, Indeed, InfoJobs, LinkedIn e Workday · Greenhouse · Lever** (vagas de fora), checklist (texto legível, contato, seções, datas, tamanho, resultados com números, verbos de ação, ícones), palavras-chave que faltam frente a uma vaga colada e, com IA, o que o ATS entendeu, as 5 melhorias mais importantes e reescritas de tópicos. O arquivo é lido e descartado. Código em `app/ats.py`.
+
+Os termos do site (índice de match, chance de destaque, ATS, combinação rara, CLT/PJ) têm um botão **?** com a explicação, em português e inglês.
+
 ## Onde a busca procura
 
 | Fonte | O que traz | Precisa de chave? |

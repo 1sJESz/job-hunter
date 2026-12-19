@@ -193,3 +193,23 @@ def test_foto_do_perfil():
     img = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
     assert cli.put("/api/perfil/avatar", json={"imagem": img}, headers=h).status_code == 200
     assert cli.get("/api/me", headers=h).json()["avatar"] == img
+
+
+def test_ats_verifica_curriculo_e_plataformas(cliente_convidado=None):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    tok = c.post("/api/auth/convidado").json()["token"]
+    h = {"Authorization": f"Bearer {tok}", "X-Lang": "en"}
+    cv = ("Ana Example\nQuality Analyst\nana@example.com | +55 11 90000-0000 | linkedin.com/in/ana-example\n"
+          "Summary\nAnalyst with 7 years in quality.\nExperience\nQuality Analyst, Alpha, Mar 2022 to present\n"
+          "- Reduced complaints by 18% with DMAIC\n- Built Power BI dashboards and SQL queries\n- Trained 20 agents\n"
+          "Education\nSystems Analysis, 2023\nSkills\nPower BI, SQL, Excel, Python\nLanguages\nEnglish (advanced)\n") * 2
+    r = c.post("/api/ats", json={"texto": cv, "vaga": "Quality analyst with SQL, Power BI and Tableau."}, headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    nomes = {p["chave"] for p in d["plataformas"]}
+    assert {"gupy", "indeed", "infojobs", "linkedin", "internacional"} <= nomes
+    kw = next(x for x in d["regras"] if x["regra"] == "palavras")
+    assert "Tableau" in kw["faltando"]
+    assert 0 <= d["nota_geral"] <= 100

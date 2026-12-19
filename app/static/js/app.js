@@ -42,6 +42,25 @@ const ERRO_FONTE = { limite: ["limitou os pedidos agora", "rate-limited right no
   sem_resposta: ["não respondeu", "did not respond"], inesperado: ["resposta inesperada", "unexpected response"] };
 
 /* ---------------- utilidades */
+/* ---------------- dicas "?" (passe o mouse ou toque para ver o que o termo significa) */
+const GLOSSARIO = {
+  match: ["Índice de match: de 0 a 100, mede quanto a vaga combina com o seu currículo (cargo, ferramentas, salário, modelo, senioridade e idioma). A conta aparece aberta em cada vaga.", "Match index: 0 to 100, how well the job fits your résumé (role, tools, salary, work model, seniority and language). The math is shown on every job."],
+  chance: ["Chance de destaque: de 1 a 5, o quanto você tende a se destacar entre os candidatos. Sobe com poucos candidatos, vaga recente e quando a vaga pede a sua combinação rara.", "Stand-out chance: 1 to 5, how likely you are to stand out among applicants. It rises with few applicants, fresh posts and when the job asks for your rare skill mix."],
+  prioridade: ["Mais vale a pena: ordena pelo índice de match vezes a chance de destaque.", "Most worth it: sorts by match index times stand-out chance."],
+  rara: ["Combinação rara: 3 a 5 competências que, juntas, poucas pessoas têm. Vagas que pedem essa combinação são onde você mais se destaca.", "Rare skill mix: 3 to 5 skills few people have together. Jobs asking for this mix are where you stand out most."],
+  alvo: ["Cargos-alvo: os termos que a busca digita nos sites de vagas. Inclua versões em inglês para achar vagas de fora.", "Target roles: the terms the search types into job sites. Add English versions to find jobs abroad."],
+  ats: ["ATS (Applicant Tracking System): o sistema que as empresas usam para receber e filtrar currículos, como Gupy, Workday e Greenhouse. Ele lê o texto do arquivo e compara com a vaga antes de uma pessoa ver.", "ATS (Applicant Tracking System): the software companies use to receive and filter résumés, like Gupy, Workday and Greenhouse. It reads your file and compares it with the job before a person sees it."],
+  resposta: ["Taxa de resposta: das candidaturas enviadas, quantas tiveram retorno (entrevista, proposta ou negativa).", "Response rate: of the applications sent, how many got a reply (interview, offer or rejection)."],
+  clt: ["CLT, PJ e contractor: CLT é o emprego com carteira no Brasil; PJ e contractor são contratos como prestador. Para comparar, o app desconta 30% do valor PJ ou contractor.", "CLT, PJ and contractor: CLT is a formal Brazilian employment contract; PJ and contractor are service contracts. To compare, the app takes 30% off PJ or contractor pay."],
+  palavras: ["Palavras-chave: as ferramentas e competências escritas no anúncio. O ATS procura essas palavras exatas no currículo.", "Keywords: the tools and skills written in the job ad. The ATS looks for these exact words in your résumé."],
+};
+function dica(chave) {
+  const g = GLOSSARIO[chave];
+  if (!g) return "";
+  const txt = esc(L(g[0], g[1]));
+  return `<span class="dica" tabindex="0" role="button" aria-label="${txt}" data-dica="${txt}">?</span>`;
+}
+
 function toast(msg, erro = false) {
   const t = $("#toast");
   t.textContent = msg;
@@ -256,13 +275,14 @@ async function iniciarApp(rotaInicial) {
   $("#tela-app").hidden = false;
   try { S.fontes = await api("/api/fontes"); } catch { S.fontes = []; }
   await carregarProvedores();
-  const destino = rotaInicial || (S.me.tem_curriculo ? (location.hash.slice(1) || "vagas") : "perfil");
+  const h0 = location.hash.slice(1);
+  const destino = rotaInicial || (S.me.tem_curriculo || h0 === "ats" ? (h0 || "vagas") : "perfil");
   if (location.hash.slice(1) !== destino) history.replaceState(null, "", "#" + destino);
   await rotear();
 }
 
-const ROTAS = { perfil: paginaPerfil, vagas: paginaVagas, candidaturas: paginaCandidaturas, painel: paginaPainel };
-const TITULOS = { perfil: ["Meu perfil", "My profile"], vagas: ["Vagas encontradas", "Jobs found"], candidaturas: ["Candidaturas", "Applications"], painel: ["Painel", "Dashboard"] };
+const ROTAS = { perfil: paginaPerfil, vagas: paginaVagas, candidaturas: paginaCandidaturas, painel: paginaPainel, ats: paginaAts };
+const TITULOS = { perfil: ["Meu perfil", "My profile"], vagas: ["Vagas encontradas", "Jobs found"], candidaturas: ["Candidaturas", "Applications"], painel: ["Painel", "Dashboard"], ats: ["Teste ATS", "ATS check"] };
 async function rotear() {
   if (!S.token) return mostrarAuth(location.hash === "#entrar" ? "entrar" : "cadastro");
   let rota = location.hash.slice(1);
@@ -424,10 +444,10 @@ async function paginaPerfil(usarCache = false) {
         <label class="campo"><span>${L("Senioridade", "Seniority")}</span><select class="entrada" name="senioridade">${nivelOpc}</select></label>
         <label class="campo"><span>${L("Anos de experiência", "Years of experience")}</span><input class="entrada" name="anos_experiencia" type="number" min="0" max="60" value="${p.anos_experiencia}"></label>
         <label class="campo inteiro"><span>${L("Resumo", "Summary")}</span><textarea class="entrada" name="resumo">${esc(p.resumo)}</textarea></label>
-        <div class="campo inteiro"><span>${L("Cargos-alvo", "Target roles")} <small>${L("os termos que a busca digita nos sites de vagas", "the terms the search types into job sites")}</small></span>${fichas("cargos_alvo", p.cargos_alvo, "alvo", L("Adicionar cargo", "Add role"))}</div>
+        <div class="campo inteiro"><span>${L("Cargos-alvo", "Target roles")} ${dica("alvo")} <small>${L("os termos que a busca digita nos sites de vagas", "the terms the search types into job sites")}</small></span>${fichas("cargos_alvo", p.cargos_alvo, "alvo", L("Adicionar cargo", "Add role"))}</div>
         <div class="campo"><span>${L("Competências", "Skills")}</span>${fichas("competencias", p.competencias)}</div>
         <div class="campo"><span>${L("Ferramentas", "Tools")}</span>${fichas("ferramentas", p.ferramentas)}</div>
-        <div class="campo"><span>${L("Combinação rara", "Rare skill mix")} <small>${L("o que, junto, poucas pessoas têm", "what few people have together")}</small></span>${fichas("combinacao_rara", p.combinacao_rara, "rara")}</div>
+        <div class="campo"><span>${L("Combinação rara", "Rare skill mix")} ${dica("rara")} <small>${L("o que, junto, poucas pessoas têm", "what few people have together")}</small></span>${fichas("combinacao_rara", p.combinacao_rara, "rara")}</div>
         <div class="campo"><span>${L("Idiomas", "Languages")} <small>${L("no formato Inglês: Avançado", "as English: Advanced")}</small></span>${fichas("idiomas", p.idiomas.map((i) => i.idioma + (i.nivel ? ": " + i.nivel : "")))}</div>
         ${p.destaques.length ? `<div class="campo inteiro"><span>${L("Resultados que a IA destacou", "Results the AI highlighted")}</span><ul class="destaques">${p.destaques.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></div>` : ""}
       </div></div>
@@ -715,14 +735,14 @@ function cartaoVaga(v) {
   const salva = v.status === "Salva";
   const atende = { sim: L("atende", "met"), parcial: L("atende em parte", "partly met"), nao: L("não aparece", "not shown") };
   return `<article class="vaga ${salva ? "salva" : ""}" data-id="${v.id}">
-    <div class="medidor"><div class="pct">${v.indice}<small>%</small></div><div class="faixa">${L(...(FAIXA[v.faixa] || FAIXA.parcial))}</div><div class="trilho"><i style="width:${Math.max(4, v.indice)}%;background:${corMatch(v.indice)}"></i></div></div>
+    <div class="medidor"><div class="pct">${v.indice}<small>%</small></div><div class="faixa">${L(...(FAIXA[v.faixa] || FAIXA.parcial))} ${dica("match")}</div><div class="trilho"><i style="width:${Math.max(4, v.indice)}%;background:${corMatch(v.indice)}"></i></div></div>
     <div class="vaga-corpo">
       <div class="vaga-topo"><div><h3>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(v.titulo)}</a>` : esc(v.titulo)}</h3><div class="empresa">${esc(v.empresa)}</div></div>
-        <span class="chance" title="${esc(v.motivo_chance)}">${L("Chance de destaque", "Stand-out chance")} <span class="bolas" role="img" aria-label="${v.chance} ${L("de", "of")} 5">${bolas}</span></span></div>
+        <span class="chance" title="${esc(v.motivo_chance)}">${L("Chance de destaque", "Stand-out chance")} ${dica("chance")} <span class="bolas" role="img" aria-label="${v.chance} ${L("de", "of")} 5">${bolas}</span></span></div>
       <div class="metas">
         <span class="meta fonte">${esc(v.fonte)}</span>
         ${v.local || v.modelo ? `<span class="meta">${icone.local}${esc([nomeModelo(v.modelo), v.local].filter(Boolean).join(", "))}</span>` : ""}
-        ${contrato ? `<span class="meta">${esc(contrato)}</span>` : ""}
+        ${contrato ? `<span class="meta">${esc(contrato)} ${/CLT|PJ/.test(contrato) ? dica("clt") : ""}</span>` : ""}
         ${salario ? `<span class="meta">${icone.dinheiro}${esc(salario)}</span>` : ""}
         ${v.candidatos != null ? `<span class="meta">${icone.pessoas}${v.candidatos} ${L("candidatos", "applicants")}</span>` : ""}
         ${relTempo(v.publicado_em) ? `<span class="meta">${icone.relogio}${relTempo(v.publicado_em)}</span>` : ""}
@@ -934,8 +954,8 @@ async function paginaPainel() {
       ${kpi(d.encontradas, L("Vagas encontradas", "Jobs found"), true)}
       ${kpi(d.candidaturas, L("Candidaturas enviadas", "Applications sent"))}
       ${kpi(d.entrevistas, L("Entrevistas ou propostas", "Interviews or offers"))}
-      ${kpi(d.taxa_resposta + "%", L("Taxa de resposta", "Response rate"))}
-      ${kpi(d.indice_medio + "%", L("Match médio", "Average match"))}
+      ${kpi(d.taxa_resposta + "%", L("Taxa de resposta", "Response rate") + " " + dica("resposta"))}
+      ${kpi(d.indice_medio + "%", L("Match médio", "Average match") + " " + dica("match"))}
       ${kpi(d.salvas, L("Salvas para candidatar", "Saved to apply"))}
     </div>
     <div class="graficos">
@@ -946,6 +966,70 @@ async function paginaPainel() {
         `<a href="#vagas"><span class="n">${v.indice}%</span><span><b>${esc(v.titulo)}</b><small>${esc(v.empresa)}, ${esc(v.fonte)}</small></span></a>`).join("") : `<p class="apoio">${L("Nenhuma vaga nova ou salva no momento.", "No new or saved jobs right now.")}</p>`}</div></div>
     </div></div>`;
   $("#btn-excel2").onclick = baixarExcel;
+}
+
+/* ---------------- teste ATS: o currículo passa na triagem automática? */
+async function paginaAts() {
+  const c = $("#conteudo");
+  c.innerHTML = `${topoMovel()}<div class="pagina">
+    <div class="cabeca"><div><h1 class="vazado">${L("Teste ATS", "ATS check")}</h1>
+      <p>${L("Veja o currículo como os sistemas de triagem leem: Gupy, Indeed, InfoJobs, LinkedIn e os usados por empresas de fora (Workday, Greenhouse, Lever).", "See your résumé the way screening systems read it: Gupy, Indeed, InfoJobs, LinkedIn and the ones companies abroad use (Workday, Greenhouse, Lever).")} ${dica("ats")}</p></div></div>
+    <div class="ats-entrada">
+      <div class="card"><h2>${L("1. Currículo", "1. Résumé")}</h2>
+        <label class="solta solta-ats" id="solta-ats" tabindex="0">${icone.upload}<b>${L("Arraste o PDF aqui ou clique", "Drop the PDF here or click")}</b><small id="ats-arq">${L("O arquivo é lido e descartado, não fica guardado.", "The file is read and discarded, never stored.")}</small>
+          <input type="file" id="ats-pdf" accept=".pdf,application/pdf" class="sr"></label>
+        ${S.me?.tem_curriculo ? `<label class="marcar"><input type="checkbox" id="ats-salvo"> ${L("Usar o currículo salvo no meu perfil (sem checar contato)", "Use the résumé saved in my profile (contact not checked)")}</label>` : ""}</div>
+      <div class="card"><h2>${L("2. Vaga (opcional)", "2. Job ad (optional)")} ${dica("palavras")}</h2>
+        <textarea class="entrada" id="ats-vaga" rows="7" placeholder="${L("Cole o texto da vaga para ver quais palavras-chave faltam.", "Paste the job ad to see which keywords are missing.")}"></textarea></div>
+    </div>
+    <div class="acoes" style="margin:18px 0"><button class="btn btn-primario" id="ats-ir">${L("Testar meu currículo", "Check my résumé")}</button></div>
+    <div id="ats-resultado"></div></div>`;
+  let arquivo = null;
+  const zona = $("#solta-ats"), inp = $("#ats-pdf");
+  const pegar = (f) => { arquivo = f; $("#ats-arq").textContent = f ? f.name : ""; };
+  zona.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
+  ["dragenter", "dragover"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
+  ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
+  zona.addEventListener("drop", (e) => pegar(e.dataTransfer.files[0]));
+  inp.addEventListener("change", () => pegar(inp.files[0]));
+  $("#ats-ir").onclick = async () => {
+    const salvo = $("#ats-salvo")?.checked;
+    if (!arquivo && !salvo) return toast(L("Escolha um PDF ou marque o currículo salvo.", "Choose a PDF or tick the saved résumé."), true);
+    const corpo = { vaga: $("#ats-vaga").value, usar_salvo: !!salvo };
+    if (!salvo) corpo.pdf_base64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.readAsDataURL(arquivo); });
+    const r = $("#ats-resultado");
+    r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("Lendo como um ATS leria...", "Reading it the way an ATS would...")}</div></div>`;
+    try { desenharAts(await api("/api/ats", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
+  };
+}
+function desenharAts(d) {
+  const cor = (n) => (n >= 80 ? "var(--lavanda)" : n >= 60 ? "var(--areia)" : "var(--rose)");
+  const veredito = (n) => (n >= 80 ? L("Pronto para o ATS", "ATS-ready") : n >= 60 ? L("Passa, mas dá para melhorar", "Passes, with room to improve") : L("Risco de ser filtrado", "At risk of being filtered out"));
+  const kw = d.regras.find((x) => x.regra === "palavras");
+  const ia = d.ia;
+  $("#ats-resultado").innerHTML = `
+    <div class="ats-topo card">
+      <div class="ats-anel" style="--p:${d.nota_geral};--c:${cor(d.nota_geral)}"><b>${d.nota_geral}</b><small>/100</small></div>
+      <div><h2>${veredito(d.nota_geral)}</h2><p class="apoio">${L(`${d.aprovadas} de ${d.avaliadas} regras atendidas. A nota é a média das plataformas abaixo.`, `${d.aprovadas} of ${d.avaliadas} rules met. The score is the average of the platforms below.`)}</p></div></div>
+    <div class="ats-plataformas">${d.plataformas.map((p) => `<div class="card ats-plat"><div class="ats-plat-topo"><h3>${esc(p.nome)}</h3><b style="color:${cor(p.nota)}">${p.nota}</b></div>
+      <div class="trilho"><i style="width:${Math.max(4, p.nota)}%;background:${cor(p.nota)}"></i></div>
+      <ul>${p.dicas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
+    <div class="graficos">
+      <div class="card"><h2>${L("Checklist", "Checklist")}</h2><ul class="ats-regras">${d.regras.map((x) => `<li class="${x.ok === true ? "ok" : x.ok === false ? "nao" : "na"}">
+        <span class="ic">${x.ok === true ? "✓" : x.ok === false ? "!" : "–"}</span><div><b>${esc(x.rotulo)}</b> <small>${esc(x.detalhe)}</small>${x.ok === false ? `<p>${esc(x.dica)}</p>` : ""}</div></li>`).join("")}</ul></div>
+      <div class="card"><h2>${L("O que o ATS leu", "What the ATS read")}</h2>
+        ${ia ? `<p class="ats-impressao">${esc(ia.primeira_impressao)}</p>
+          <p><b>${L("Cargo identificado", "Detected title")}:</b> ${esc(ia.cargo_lido)} · <b>${L("Anos de experiência", "Years of experience")}:</b> ${ia.anos_experiencia}</p>
+          ${ia.experiencias_lidas.length ? `<ul class="ats-exp">${ia.experiencias_lidas.map((e) => `<li><b>${esc(e.cargo)}</b> · ${esc(e.empresa)} <small>${esc(e.periodo)}</small></li>`).join("")}</ul>` : ""}` : ""}
+        <p class="det-titulo">${L("Competências reconhecidas", "Skills recognized")}</p>
+        <div class="fichas-lidas">${(ia?.competencias_lidas?.length ? ia.competencias_lidas : d.leitura.competencias_lidas).map((k) => `<span class="ficha">${esc(k)}</span>`).join("") || `<span class="apoio">${L("Nenhuma", "None")}</span>`}</div>
+        ${kw && kw.faltando ? `<p class="det-titulo">${L("Palavras-chave da vaga que faltam", "Job keywords missing")}</p><div class="fichas-lidas">${kw.faltando.map((k) => `<span class="ficha falta">${esc(k)}</span>`).join("") || `<span class="apoio">${L("Nenhuma: ótimo!", "None: great!")}</span>`}</div>` : ""}
+      </div></div>
+    ${ia ? `<div class="graficos">
+      <div class="card"><h2>${L("O que melhorar primeiro", "Fix these first")}</h2><ol class="ats-melhorias">${ia.melhorias.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+        ${ia.cargos_que_combina.length ? `<p class="det-titulo">${L("Cargos para buscar", "Roles to search for")}</p><div class="fichas-lidas">${ia.cargos_que_combina.map((k) => `<span class="ficha">${esc(k)}</span>`).join("")}</div>` : ""}</div>
+      <div class="card"><h2>${L("Reescritas sugeridas", "Suggested rewrites")}</h2>${ia.reescritas.map((x) => `<div class="ats-reesc"><small>${L("Antes", "Before")}</small><p>${esc(x.antes)}</p><small>${L("Depois", "After")}</small><p class="depois">${esc(x.depois)}</p></div>`).join("") || `<p class="apoio">${L("Os tópicos já estão fortes.", "Your bullets are already strong.")}</p>`}
+        <p class="apoio" style="margin-top:10px">${L("Revise: use só o que for verdade.", "Review: keep only what is true.")}</p></div></div>` : `<p class="apoio">${L("A revisão por IA não está disponível agora; o checklist acima já mostra o principal.", "The AI review is not available right now; the checklist above already covers the essentials.")}</p>`}`;
 }
 
 /* ---------------- arranque */

@@ -87,3 +87,10 @@ python -m pytest -q
 
 Se algum teste falhar, a mensagem diz qual regra quebrou. No Render, depois do Push, clique em **Manual Deploy**
 se a publicação não começar sozinha.
+
+
+## Teste ATS (versão 2.5)
+
+- `app/ats.py`: regras do verificador (`REGRAS`, `DICAS`), pesos por plataforma (`PLATAFORMAS`) e o pedido para a IA (`PROMPT_ATS`). Para acrescentar uma plataforma, inclua uma entrada em `PLATAFORMAS` com pesos e dicas em português e inglês.
+- Rota `POST /api/ats` em `app/main.py`; tela `paginaAts()` em `app/static/js/app.js`.
+- Dicas "?": textos no objeto `GLOSSARIO` em `app.js`; use `${dica("chave")}` ao lado de qualquer termo.

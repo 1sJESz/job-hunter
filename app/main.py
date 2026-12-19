@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import ats as ats_mod
 from app import busca as B
 from app import contas
 from app import fontes as F
@@ -34,7 +35,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Encontrada", "Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada", "Descartada"]
 FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 
-app = FastAPI(title="Job Hunter", version="2.4.1")
+app = FastAPI(title="Job Hunter", version="2.5.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
 limpar_expirados(forcar=True)  # ao ligar o servidor, já apaga convidados e sessões vencidos
@@ -181,6 +182,40 @@ def enviar_curriculo(c: CurriculoIn, u=Depends(usuario_atual)):
     resposta = perfil_publico(novo)
     resposta["removidos"] = removidos
     return resposta
+
+
+class AtsIn(BaseModel):
+    pdf_base64: str = ""
+    texto: str = ""
+    vaga: str = ""
+    usar_salvo: bool = False
+
+
+@app.post("/api/ats")
+def verificar_ats(d: AtsIn, u=Depends(usuario_atual)):
+    """Verificador de currículo para ATS. O arquivo enviado aqui não é guardado: é lido, avaliado e descartado."""
+    contato_removido = False
+    texto = d.texto.strip()
+    if d.usar_salvo:
+        with conexao() as con:
+            texto = B.ler_perfil(con, u["id"]).get("curriculo_texto", "")
+        contato_removido = True  # o currículo salvo já está sem e-mail e telefone
+    elif d.pdf_base64:
+        try:
+            texto = extrair_texto_pdf(d.pdf_base64)
+        except Exception:
+            raise HTTPException(422, M("Não consegui ler esse PDF. Se ele foi escaneado, o ATS também não vai conseguir.", "Could not read this PDF. If it was scanned, an ATS will not read it either."))
+    if not texto:
+        raise HTTPException(422, M("Envie um currículo em PDF ou use o currículo salvo no perfil.", "Upload a PDF résumé or use the one saved in your profile."))
+    with conexao() as con:
+        usar_ia = B.ia_restante(con, u["id"]) > 0
+        if usar_ia:
+            B.registrar_uso(con, u["id"])
+    seguro, _ = anonimizar(texto)  # a IA recebe o texto sem contatos
+    r = ats_mod.analisar(texto, d.vaga, LINGUA.get(), contato_removido, usar_ia=False)
+    r["ia"] = ats_mod.revisao_ia(seguro, d.vaga, LINGUA.get()) if usar_ia else None
+    r["leitura"].pop("email", None); r["leitura"].pop("telefone", None)
+    return r
 
 
 @app.get("/api/fontes")
