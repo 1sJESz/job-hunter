@@ -213,3 +213,15 @@ def test_ats_verifica_curriculo_e_plataformas(cliente_convidado=None):
     kw = next(x for x in d["regras"] if x["regra"] == "palavras")
     assert "Tableau" in kw["faltando"]
     assert 0 <= d["nota_geral"] <= 100
+
+
+def test_adaptar_sem_ia_avisa():
+    import os
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    tok = c.post("/api/auth/convidado").json()["token"]
+    for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
+        os.environ.pop(k, None)
+    r = c.post("/api/ats/adaptar", json={"texto": "Analista de qualidade. " * 20, "idioma": "es"}, headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 503

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from app.analise import TERMOS, ia_disponivel, ia_json, normalizar
+from app.analise import TERMOS, anonimizar, ia_disponivel, ia_json, nome_termo, normalizar
 
 SECOES = {
     "resumo": r"\b(resumo|perfil profissional|objetivo|summary|profile|objective|about me|sobre mim)\b",
@@ -223,6 +223,11 @@ def analisar(texto: str, vaga: str = "", lingua: str = "pt", contato_removido: b
         x["rotulo"] = REGRAS[k][1 if en else 0]
         x["detalhe"] = x["detalhe"][1 if en else 0]
         x["dica"] = DICAS[k][1 if en else 0]
+    for x in regras:  # nomes das palavras-chave no idioma da tela
+        for k in ("encontradas", "faltando"):
+            if k in x:
+                x[k] = [nome_termo(n, lingua) for n in x[k]]
+    leitura["competencias_lidas"] = [nome_termo(n, lingua) for n in leitura["competencias_lidas"]]
     plataformas = notas_por_plataforma(regras)
     for p in plataformas:
         p["dicas"] = p["dicas"][1 if en else 0]
@@ -231,3 +236,52 @@ def analisar(texto: str, vaga: str = "", lingua: str = "pt", contato_removido: b
     return {"nota_geral": geral, "leitura": leitura, "regras": regras, "plataformas": plataformas,
             "aprovadas": sum(1 for x in avaliadas if x["ok"]), "avaliadas": len(avaliadas),
             "ia": revisao_ia(texto, vaga, lingua) if usar_ia else None}
+
+
+# ---------------------------------------------------------------- adaptar o currículo para outro idioma
+IDIOMAS_CV = {"pt": "português do Brasil", "en": "inglês americano (US English)", "es": "espanhol neutro (latino-americano)"}
+
+PROMPT_ADAPTAR = """Você é especialista em currículos para ATS. Reescreva o CURRÍCULO em {IDIOMA}, adaptado ao padrão de recrutamento desse idioma e pronto para ATS.
+Regras:
+- Use só fatos do currículo. Nunca invente empresa, cargo, data, número, certificação ou ferramenta. Pode reescrever a frase, não o fato.
+- Traduza cargos para o equivalente usado no mercado desse idioma (ex.: Analista de Qualidade Pleno -> Quality Analyst).
+- Tópicos começam com verbo de ação no passado e mantêm os números que já existem.
+- Datas no formato do idioma (inglês: Mar 2022 - Present; espanhol: mar. 2022 - actualidad; português: 03/2022 - atual).
+- Sem foto, idade, estado civil, CPF ou documentos.
+- Os marcadores [e-mail], [telefone] e [link] substituem dados pessoais: não os traduza nem os repita.
+{VAGA}
+Responda só com JSON:
+{"nome": "", "titulo": "título profissional", "local": "cidade, país",
+ "resumo": "3 frases",
+ "experiencias": [{"cargo": "", "empresa": "", "local": "", "periodo": "", "topicos": ["..."]}],
+ "formacao": ["curso, instituição, ano"], "certificacoes": ["..."],
+ "competencias": ["..."], "idiomas": ["Português (nativo)"]}
+
+CURRÍCULO:
+{cv}
+"""
+
+
+def contatos_do_texto(texto: str) -> dict:
+    """E-mail, telefone e LinkedIn do próprio currículo, devolvidos só para a própria pessoa (não vão para a IA)."""
+    email = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", texto or "")
+    tel = re.search(r"(\+?\d{2}\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}", texto or "")
+    lk = re.search(r"linkedin\.com/in/[\w-]+", texto or "", re.I)
+    return {"email": email.group(0) if email else "", "telefone": tel.group(0) if tel else "", "linkedin": lk.group(0) if lk else ""}
+
+
+def adaptar(texto: str, idioma: str, vaga: str = "") -> dict:
+    seguro, _ = anonimizar(texto)
+    extra = f"Destaque, sem inventar, o que conversa com esta VAGA:\n{vaga[:5000]}\n" if vaga.strip() else ""
+    dados, motor = ia_json(PROMPT_ADAPTAR.replace("{IDIOMA}", IDIOMAS_CV.get(idioma, IDIOMAS_CV["en"])).replace("{VAGA}", extra).replace("{cv}", seguro[:15000]))
+    def lista(v, n=30, tam=300):
+        return [str(x)[:tam] for x in (v or []) if str(x).strip()][:n] if isinstance(v, list) else []
+    exps = []
+    for e in (dados.get("experiencias") or [])[:10]:
+        if isinstance(e, dict):
+            exps.append({k: str(e.get(k, ""))[:140] for k in ("cargo", "empresa", "local", "periodo")} | {"topicos": lista(e.get("topicos"), 8)})
+    return {"idioma": idioma, "motor": motor, "nome": str(dados.get("nome", ""))[:80], "titulo": str(dados.get("titulo", ""))[:120],
+            "local": str(dados.get("local", ""))[:80], "resumo": str(dados.get("resumo", ""))[:900], "experiencias": exps,
+            "formacao": lista(dados.get("formacao"), 8), "certificacoes": lista(dados.get("certificacoes"), 10),
+            "competencias": lista(dados.get("competencias"), 30, 60), "idiomas": lista(dados.get("idiomas"), 6, 60),
+            "contatos": contatos_do_texto(texto)}

@@ -35,7 +35,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 STATUS = ["Encontrada", "Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada", "Descartada"]
 FUNIL = ["Salva", "Candidatada", "Entrevista", "Proposta", "Encerrada"]
 
-app = FastAPI(title="Job Hunter", version="2.5.0")
+app = FastAPI(title="Job Hunter", version="2.5.1")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 iniciar_banco()
 limpar_expirados(forcar=True)  # ao ligar o servidor, já apaga convidados e sessões vencidos
@@ -216,6 +216,38 @@ def verificar_ats(d: AtsIn, u=Depends(usuario_atual)):
     r["ia"] = ats_mod.revisao_ia(seguro, d.vaga, LINGUA.get()) if usar_ia else None
     r["leitura"].pop("email", None); r["leitura"].pop("telefone", None)
     return r
+
+
+class AdaptarIn(AtsIn):
+    idioma: str = "en"
+
+
+@app.post("/api/ats/adaptar")
+def adaptar_curriculo(d: AdaptarIn, u=Depends(usuario_atual)):
+    """Reescreve o currículo em inglês, espanhol ou português, no padrão ATS, sem inventar nada."""
+    if d.idioma not in ("en", "es", "pt"):
+        raise HTTPException(422, M("Idioma inválido.", "Invalid language."))
+    texto = d.texto.strip()
+    if d.usar_salvo:
+        with conexao() as con:
+            texto = B.ler_perfil(con, u["id"]).get("curriculo_texto", "")
+    elif d.pdf_base64:
+        try:
+            texto = extrair_texto_pdf(d.pdf_base64)
+        except Exception:
+            raise HTTPException(422, M("Não consegui ler esse PDF.", "Could not read this PDF."))
+    if len(texto) < 200:
+        raise HTTPException(422, M("Envie um currículo em PDF com texto.", "Upload a text-based PDF résumé."))
+    if not ia_disponivel():
+        raise HTTPException(503, M("A adaptação precisa da IA, que não está configurada neste servidor.", "Adapting needs the AI, which is not set up on this server."))
+    with conexao() as con:
+        if B.ia_restante(con, u["id"]) <= 0:
+            raise HTTPException(429, M("Você usou todas as análises com IA de hoje. Tente amanhã.", "You have used all of today's AI analyses. Try again tomorrow."))
+        B.registrar_uso(con, u["id"])
+    try:
+        return ats_mod.adaptar(texto, d.idioma, d.vaga)
+    except Exception:
+        raise HTTPException(502, M("A IA não respondeu agora. Tente de novo em alguns minutos.", "The AI did not respond. Try again in a few minutes."))
 
 
 @app.get("/api/fontes")

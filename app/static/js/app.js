@@ -983,6 +983,9 @@ async function paginaAts() {
         <textarea class="entrada" id="ats-vaga" rows="7" placeholder="${L("Cole o texto da vaga para ver quais palavras-chave faltam.", "Paste the job ad to see which keywords are missing.")}"></textarea></div>
     </div>
     <div class="acoes" style="margin:18px 0"><button class="btn btn-primario" id="ats-ir">${L("Testar meu currículo", "Check my résumé")}</button></div>
+    <div class="card ats-adaptar"><div><h2>${L("Adaptar o currículo para outro idioma", "Adapt the résumé to another language")}</h2>
+      <p class="apoio">${L("A IA reescreve no padrão de recrutamento do idioma, pronto para ATS e sem inventar nada. Usa o mesmo arquivo e a vaga acima, se houver.", "The AI rewrites it to that language's hiring standard, ATS-ready and without inventing anything. Uses the same file and job ad above, if any.")}</p></div>
+      <div class="acoes">${[["en", "🇺🇸 English"], ["es", "🇪🇸 Español"], ["pt", "🇧🇷 Português"]].map(([k, n]) => `<button class="btn btn-sec" data-adaptar="${k}">${n}</button>`).join("")}</div></div>
     <div id="ats-resultado"></div></div>`;
   let arquivo = null;
   const zona = $("#solta-ats"), inp = $("#ats-pdf");
@@ -992,6 +995,20 @@ async function paginaAts() {
   ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
   zona.addEventListener("drop", (e) => pegar(e.dataTransfer.files[0]));
   inp.addEventListener("change", () => pegar(inp.files[0]));
+  const montarCorpo = async () => {
+    const salvo = $("#ats-salvo")?.checked;
+    if (!arquivo && !salvo) { toast(L("Escolha um PDF ou marque o currículo salvo.", "Choose a PDF or tick the saved résumé."), true); return null; }
+    const corpo = { vaga: $("#ats-vaga").value, usar_salvo: !!salvo };
+    if (!salvo) corpo.pdf_base64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.readAsDataURL(arquivo); });
+    return corpo;
+  };
+  $$("[data-adaptar]").forEach((b) => b.onclick = async () => {
+    const corpo = await montarCorpo(); if (!corpo) return;
+    corpo.idioma = b.dataset.adaptar;
+    const r = $("#ats-resultado");
+    r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("A IA está adaptando o currículo. Leva alguns segundos.", "The AI is adapting your résumé. This takes a few seconds.")}</div></div>`;
+    try { desenharAdaptado(await api("/api/ats/adaptar", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
+  });
   $("#ats-ir").onclick = async () => {
     const salvo = $("#ats-salvo")?.checked;
     if (!arquivo && !salvo) return toast(L("Escolha um PDF ou marque o currículo salvo.", "Choose a PDF or tick the saved résumé."), true);
@@ -1001,6 +1018,39 @@ async function paginaAts() {
     r.innerHTML = `<div class="lendo"><span class="giro"></span><div>${L("Lendo como um ATS leria...", "Reading it the way an ATS would...")}</div></div>`;
     try { desenharAts(await api("/api/ats", { metodo: "POST", corpo })); } catch (e) { r.innerHTML = ""; toast(e.message, true); }
   };
+}
+const ROT_CV = { en: ["Summary", "Experience", "Education", "Certifications", "Skills", "Languages"],
+  es: ["Perfil", "Experiencia", "Formación", "Certificaciones", "Competencias", "Idiomas"],
+  pt: ["Resumo", "Experiência", "Formação", "Certificações", "Competências", "Idiomas"] };
+function htmlCurriculo(cv) {
+  const r = ROT_CV[cv.idioma] || ROT_CV.en, c = cv.contatos || {};
+  const contato = [cv.local, c.email, c.telefone, c.linkedin].filter(Boolean).map(esc).join(" · ");
+  const sec = (t, h) => (h ? `<h2>${t}</h2>${h}` : "");
+  return `<!doctype html><html lang="${cv.idioma}"><head><meta charset="utf-8"><title>${esc(cv.nome || "CV")}</title><style>
+    @page{size:A4;margin:16mm}body{font:10.5pt/1.45 Arial,Helvetica,sans-serif;color:#2b2622;max-width:780px;margin:24px auto;padding:0 16px}
+    h1{font-size:22pt;margin:0;letter-spacing:.02em;text-transform:uppercase}.t{color:#B4604D;font-weight:bold;font-size:12pt;margin:2px 0 6px}.c{font-size:9.5pt;color:#5d544c}
+    h2{font-size:10pt;letter-spacing:.12em;text-transform:uppercase;color:#B4604D;border-bottom:1px solid #d9d2c8;padding-bottom:3px;margin:16px 0 6px}
+    .j{display:flex;justify-content:space-between;font-weight:bold;margin-top:8px}.j span{font-weight:normal;color:#5d544c;font-size:9.5pt}.e{font-style:italic;color:#5d544c;font-size:9.5pt}
+    ul{margin:3px 0 0;padding-left:16px}li{margin:2px 0}p{margin:0}</style></head><body>
+    <h1>${esc(cv.nome)}</h1><div class="t">${esc(cv.titulo)}</div><div class="c">${contato}</div>
+    ${sec(r[0], cv.resumo ? `<p>${esc(cv.resumo)}</p>` : "")}
+    ${sec(r[1], cv.experiencias.map((e) => `<div class="j">${esc(e.cargo)} <span>${esc(e.periodo)}</span></div><div class="e">${esc([e.empresa, e.local].filter(Boolean).join(" · "))}</div><ul>${e.topicos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join(""))}
+    ${sec(r[2], cv.formacao.map((x) => `<p>${esc(x)}</p>`).join(""))}
+    ${sec(r[3], cv.certificacoes.length ? `<p>${cv.certificacoes.map(esc).join(" · ")}</p>` : "")}
+    ${sec(r[4], cv.competencias.length ? `<p>${cv.competencias.map(esc).join(" · ")}</p>` : "")}
+    ${sec(r[5], cv.idiomas.length ? `<p>${cv.idiomas.map(esc).join(" · ")}</p>` : "")}
+    </body></html>`;
+}
+function desenharAdaptado(cv) {
+  const html = htmlCurriculo(cv);
+  const nome = (cv.nome || "Curriculo").normalize("NFKD").replace(/[^\w ]/g, "").trim().replace(/\s+/g, "_");
+  $("#ats-resultado").innerHTML = `<div class="card"><div class="ats-plat-topo"><h2>${L("Currículo adaptado", "Adapted résumé")} · ${cv.idioma.toUpperCase()}</h2></div>
+    <p class="apoio">${L("Confira cada linha antes de enviar: a IA só reescreveu o que estava no seu currículo. Ajuste o que quiser no Word.", "Check every line before sending: the AI only rewrote what was in your résumé. Edit anything in Word.")}</p>
+    <div class="acoes" style="margin:12px 0"><button class="btn btn-primario" id="cv-pdf">${L("Salvar em PDF", "Save as PDF")}</button><button class="btn btn-sec" id="cv-doc">${L("Baixar para Word (.doc)", "Download for Word (.doc)")}</button></div>
+    <iframe class="cv-previa" title="${L("Prévia do currículo", "Résumé preview")}"></iframe></div>`;
+  const fr = $(".cv-previa"); fr.srcdoc = html;
+  $("#cv-pdf").onclick = () => { const w = window.open("", "_blank"); if (!w) return toast(L("Libere pop-ups para abrir o PDF.", "Allow pop-ups to open the PDF."), true); w.document.write(html); w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 400); };
+  $("#cv-doc").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + html], { type: "application/msword" })); a.download = `${nome}_${cv.idioma.toUpperCase()}.doc`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 }
 function desenharAts(d) {
   const cor = (n) => (n >= 80 ? "var(--lavanda)" : n >= 60 ? "var(--areia)" : "var(--rose)");

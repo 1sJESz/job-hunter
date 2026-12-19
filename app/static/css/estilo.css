@@ -122,3 +122,4 @@ select.entrada { cursor: pointer; }
 #toast.erro { background: var(--rose); color: #302A24; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.credito-foto { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; vertical-align: middle; margin-right: 6px; box-shadow: 0 0 0 2px var(--rose); }

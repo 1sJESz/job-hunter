@@ -75,7 +75,7 @@ TERMOS = {
     # dados e tecnologia
     "SQL": r"\bsql\b", "Python": r"python", "Power BI": r"power ?bi", "Excel": r"excel", "Tableau": r"tableau",
     "Looker": r"looker", "Google Sheets": r"google sheets|planilhas google", "Pandas": r"pandas",
-    "Estatística": r"estatistic", "Machine Learning": r"machine learning|aprendizado de maquina", "ETL": r"\betl\b",
+    "Estatística": r"estatistic|statistic", "Machine Learning": r"machine learning|aprendizado de maquina", "ETL": r"\betl\b",
     "Java": r"\bjava\b", "JavaScript": r"javascript", "TypeScript": r"typescript", "React": r"\breact\b",
     "Node.js": r"node\.?js", "C#": r"c#|\.net", "PHP": r"\bphp\b", "AWS": r"\baws\b|amazon web services",
     "Azure": r"\bazure\b", "GCP": r"\bgcp\b|google cloud", "Docker": r"docker", "Kubernetes": r"kubernetes|\bk8s\b",
@@ -85,16 +85,16 @@ TERMOS = {
     "IA generativa": r"inteligencia artificial|\bllm\b|chatgpt|\bgpt\b|ia generativa|engenharia de prompt",
     "Automação": r"automac|automatiz|\brpa\b|power automate|zapier",
     # gestão e processos
-    "Indicadores (KPIs)": r"\bkpis?\b|indicadores", "Dashboards": r"dashboard", "Melhoria contínua": r"melhoria continua|kaizen",
+    "Indicadores (KPIs)": r"\bkpis?\b|indicadores|metrics", "Dashboards": r"dashboard", "Melhoria contínua": r"melhoria continua|kaizen|continuous improvement",
     "Lean / Six Sigma": r"\blean\b|six sigma|dmaic", "Análise de causa raiz": r"causa raiz|root cause|ishikawa|5 porques",
-    "Mapeamento de processos": r"mapeamento de processos|bpmn|fluxogram", "Gestão de projetos": r"gestao de projetos|project management|pmbok|\bpmo\b",
-    "Metodologias ágeis": r"scrum|kanban|\bageis\b|metodologias? agil|agile", "Liderança de equipe": r"lideranca|gestao de equipe|lider de equipe|coordenacao de equipe",
-    "Treinamento": r"treinamento|capacitacao", "Auditoria": r"auditoria", "Compliance": r"compliance",
-    "Prevenção a fraude": r"fraude", "Qualidade / monitoria": r"monitoria|controle de qualidade|quality assurance|garantia da qualidade",
+    "Mapeamento de processos": r"mapeamento de processos|bpmn|fluxogram|process mapping", "Gestão de projetos": r"gestao de projetos|project management|pmbok|\bpmo\b",
+    "Metodologias ágeis": r"scrum|kanban|\bageis\b|metodologias? agil|agile", "Liderança de equipe": r"lideranca|gestao de equipe|lider de equipe|coordenacao de equipe|team lead|leadership",
+    "Treinamento": r"treinamento|capacitacao|\btraining\b|\btrained\b|trainer", "Auditoria": r"auditoria|\baudit", "Compliance": r"compliance",
+    "Prevenção a fraude": r"fraude|\bfraud", "Qualidade / monitoria": r"monitoria|controle de qualidade|quality assurance|garantia da qualidade|quality monitoring|quality analyst|\bqa analyst",
     # negócios e atendimento
     "Atendimento ao cliente": r"atendimento ao cliente|customer service|\bsac\b|call center|central de atendimento",
-    "Suporte técnico": r"suporte tecnico|help ?desk|service desk", "Customer Success": r"customer success|sucesso do cliente",
-    "CSAT / NPS": r"csat|\bnps\b", "SLA / TMA / FCR": r"\bsla\b|\btma\b|\bfcr\b", "WFM": r"\bwfm\b|workforce",
+    "Suporte técnico": r"suporte tecnico|help ?desk|service desk|technical support|tech support", "Customer Success": r"customer success|sucesso do cliente",
+    "CSAT / NPS": r"csat|\bnps\b", "SLA / TMA / FCR": r"\bsla\b|\btma\b|\bfcr\b|\baht\b", "WFM": r"\bwfm\b|workforce",
     "Vendas": r"\bvendas\b|prospeccao|inside sales|\bsdr\b|\bbdr\b", "Marketing digital": r"marketing digital|\bseo\b|trafego pago|google ads|meta ads",
     "Redes sociais": r"redes sociais|social media", "Copywriting": r"copywrit|redacao publicitaria",
     "Financeiro": r"financeir|contas a pagar|contas a receber|tesouraria", "Contabilidade": r"contabil|\bfiscal\b|tribut",
@@ -104,6 +104,21 @@ TERMOS = {
     # idiomas
     "Inglês": r"ingles|english", "Espanhol": r"espanhol|spanish",
 }
+
+# nomes dos termos em inglês, para as telas em inglês
+TERMOS_EN = {"Estatística": "Statistics", "IA generativa": "Generative AI", "Automação": "Automation", "Indicadores (KPIs)": "KPIs",
+    "Melhoria contínua": "Continuous improvement", "Análise de causa raiz": "Root-cause analysis", "Mapeamento de processos": "Process mapping",
+    "Gestão de projetos": "Project management", "Metodologias ágeis": "Agile methods", "Liderança de equipe": "Team leadership",
+    "Treinamento": "Training", "Auditoria": "Auditing", "Prevenção a fraude": "Fraud prevention", "Qualidade / monitoria": "Quality assurance / monitoring",
+    "Atendimento ao cliente": "Customer service", "Suporte técnico": "Technical support", "SLA / TMA / FCR": "SLA / AHT / FCR",
+    "Vendas": "Sales", "Marketing digital": "Digital marketing", "Redes sociais": "Social media", "Financeiro": "Finance",
+    "Contabilidade": "Accounting", "Recursos Humanos": "Human resources", "Logística": "Logistics", "Compras": "Procurement",
+    "Jurídico": "Legal", "Administrativo": "Administration", "Inglês": "English", "Espanhol": "Spanish", "Testes / QA": "Testing / QA"}
+
+
+def nome_termo(nome: str, lingua: str = "pt") -> str:
+    return TERMOS_EN.get(nome, nome) if lingua == "en" else nome
+
 FERRAMENTAS = {"SQL", "Python", "Power BI", "Excel", "Tableau", "Looker", "Google Sheets", "Pandas", "Java", "JavaScript",
                "TypeScript", "React", "Node.js", "C#", "PHP", "AWS", "Azure", "GCP", "Docker", "Kubernetes", "Git", "Figma",
                "SAP", "ERP", "CRM", "Salesforce", "HubSpot", "Zendesk", "Jira", "Notion"}
