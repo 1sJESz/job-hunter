@@ -202,6 +202,6 @@ Site, relatório e gráficos seguem a identidade "Espresso Editorial": fundo Esp
 
 ## Autora
 
-Desenvolvido por **[1sJESz](https://github.com/1sJESz)** (Jesica Sousa), analista de qualidade e dados. [LinkedIn](https://www.linkedin.com/in/jesica-sousa/)
+Desenvolvido por **[1sJESz](https://github.com/1sJESz)** (Jesica Sousa), analista de qualidade e dados. [LinkedIn](https://www.linkedin.com/in/1sjesz/)
 
 Licença MIT.
